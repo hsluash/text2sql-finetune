@@ -13,7 +13,7 @@ import logging
 from pathlib import Path
 
 from text2sql.config import load_config
-from text2sql.data import prepare_splits
+from text2sql.data import prepare_splits, schema_overlap
 from text2sql.prompts import build_messages, extract_sql
 from text2sql.sql_eval import aggregate, score_example
 
@@ -62,16 +62,14 @@ def main() -> None:
     args = parse_args()
     cfg = load_config(args.config)
 
-    import torch
     from peft import PeftModel
 
     from text2sql.modeling import load_base_model, load_tokenizer
 
-    test_rows = prepare_splits(cfg.data).test
+    splits = prepare_splits(cfg.data)
+    test_rows = splits.test
     tokenizer = load_tokenizer(cfg.model.base_model_id, padding_side="left")
-    # Same compute dtype as training, so base and fine-tuned run like-for-like.
-    compute_dtype = torch.bfloat16 if cfg.training.bf16 else torch.float16
-    model = load_base_model(cfg.model.base_model_id, compute_dtype)
+    model = load_base_model(cfg.model.base_model_id)
     if args.adapter:
         model = PeftModel.from_pretrained(model, args.adapter)
     model.eval()
@@ -98,7 +96,12 @@ def main() -> None:
 
     metrics = aggregate(scores)
     metrics.update(
-        {"tag": args.tag, "base_model": cfg.model.base_model_id, "adapter": args.adapter}
+        {
+            "tag": args.tag,
+            "base_model": cfg.model.base_model_id,
+            "adapter": args.adapter,
+            "schema_overlap_with_train": schema_overlap(splits.train, splits.test),
+        }
     )
 
     out_dir = Path(cfg.evaluation.results_dir)
