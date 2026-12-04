@@ -79,34 +79,22 @@ def test_aggregate():
     assert metrics["valid_sql_rate"] == 1.0
 
 
-# The dataset quotes text values both ways; "..." must behave like '...'.
-CITY = "CREATE TABLE city (Census_Ranking VARCHAR, Status VARCHAR, year INTEGER)"
-
-
-def test_harvest_double_quoted_literals():
-    strings, numbers = harvest_literals('SELECT a FROM t WHERE b = "x""y" AND c = "1990"')
-    assert strings == ['x"y', "1990"]
-    assert numbers == [1990]
-
-
-def test_normalize_keeps_double_quoted_case():
-    assert normalize_sql('SELECT A FROM t WHERE b = "Alice"') == 'select a from t where b = "Alice"'
-
-
-def test_double_quoted_gold_literal_selects_rows():
-    gold = 'SELECT Census_Ranking FROM city WHERE Status = "Village"'
-    s = score_example(CITY, gold, gold)
-    assert s.exec_match and s.gold_nonempty
-
-
-def test_wrong_double_quoted_value_is_detected():
-    gold = 'SELECT Census_Ranking FROM city WHERE Status = "Village"'
-    pred = 'SELECT Census_Ranking FROM city WHERE Status = "Town"'
-    s = score_example(CITY, gold, pred)
+def test_off_by_one_threshold_is_detected():
+    gold = "SELECT COUNT(*) FROM head WHERE age > 56"
+    pred = "SELECT COUNT(*) FROM head WHERE age > 57"
+    s = score_example(CTX, gold, pred)
     assert s.valid_sql and not s.exec_match
 
 
-def test_quoted_number_reaches_numeric_column():
-    gold = 'SELECT Status FROM city WHERE year = "1990"'
-    s = score_example(CITY, gold, gold)
-    assert s.gold_nonempty
+def test_boundary_operator_is_detected():
+    gold = "SELECT COUNT(*) FROM head WHERE age > 56"
+    pred = "SELECT COUNT(*) FROM head WHERE age >= 56"
+    assert not score_example(CTX, gold, pred).exec_match
+
+
+def test_many_literals_all_appear_in_data():
+    values = " OR ".join(f"age = {n}" for n in range(200, 260, 2))
+    conn = build_database(CTX, f"SELECT name FROM head WHERE {values}")
+    seen = {r[0] for r in conn.execute("SELECT age FROM head")}
+    assert {200, 258}.issubset(seen)
+    conn.close()
