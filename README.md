@@ -11,7 +11,7 @@ before/after evaluation that actually executes the generated SQL.
 
 ## Results
 
-> Fill this table from `results/RESULTS.md` after running the pipeline (step 4 below).
+> Fill this table from `results/RESULTS.md` after running the pipeline (Quick start, step 2 or 3).
 > Numbers are produced by `make report`; none are hand-written. The loss curve data is in
 > `results/training_log.json`.
 
@@ -24,6 +24,13 @@ before/after evaluation that actually executes the generated SQL.
 
 Adapter on the Hub: `https://huggingface.co/<your-username>/qwen2.5-1.5b-text2sql-lora`
 
+Training and validation loss (`make plot`, from `results/training_log.json`):
+
+![Training and validation loss](results/loss_curve.png)
+
+`results/RESULTS.md` also records the measured training runtime, the loss values, and the
+share of test examples whose table schema also appears in the training split.
+
 ---
 
 ## Quick start
@@ -31,7 +38,7 @@ Adapter on the Hub: `https://huggingface.co/<your-username>/qwen2.5-1.5b-text2sq
 ### 1. Verify the logic locally (no GPU, ~1 second)
 ```bash
 python -m venv .venv && source .venv/bin/activate
-make install-dev      # pydantic, pyyaml, pytest, ruff only
+make install-dev      # pydantic, pyyaml, matplotlib, pytest, ruff only (no GPU libraries)
 make lint test
 ```
 
@@ -44,18 +51,23 @@ wrapper that calls the same scripts listed below, so Colab and a local GPU box b
 ```bash
 make install                                   # adds torch-side libs: transformers, peft, trl, bitsandbytes...
 export HF_TOKEN=hf_xxx                         # needs write access
-make baseline                                  # evaluate the base model  -> results/base_*.{json,jsonl}
-python -m text2sql.train --config configs/train.yaml --hub-model-id <user>/<repo>
-make finetuned ADAPTER=<user>/<repo>           # evaluate the adapter     -> results/finetuned_*.{json,jsonl}
+make env                                       # versions + GPU       -> results/environment.txt
+make baseline                                  # evaluate the base model -> results/base_*.{json,jsonl}
+make train HUB=<user>/<repo>                   # QLoRA fine-tune; add RESUME=1 to continue
+make finetuned ADAPTER=<user>/<repo>           # evaluate the adapter -> results/finetuned_*.{json,jsonl}
 make report                                    # results/RESULTS.md
+make plot                                      # results/loss_curve.png
+make modelcard HUB=<user>/<repo> PUSH=1        # model card -> results/MODEL_CARD.md and the Hub repo
 ```
-If Colab disconnects mid-training: reinstall, then run the same train command with `--resume`.
-Training continues from the checkpoint stored on the Hub.
+If Colab disconnects mid-training: reinstall, then run the same train command with `RESUME=1`
+(`--resume`). Training continues from the checkpoint stored on the Hub.
 
-### 4. Expected runtime (estimate, not measured)
-Training 5,000 examples for 2 epochs with QLoRA on a free T4 should take roughly one to a few
-hours; each evaluation run (200 examples) a few minutes. Reduce `train_size` or
-`num_train_epochs` in `configs/train.yaml` if you need it faster.
+Colab's disk is temporary: download `results/` (last notebook cell) and commit it to the repo.
+
+### 4. Runtime
+Training time and loss values are measured and written to `results/RESULTS.md` (section
+"Training summary") from the Trainer log, so nothing here is guessed. To make a run faster,
+reduce `train_size` or `num_train_epochs` in `configs/train.yaml`.
 
 ---
 
@@ -87,11 +99,16 @@ src/text2sql/
   evaluate.py             generate + score on the held-out test set
   sql_eval.py             SQLite-based metrics (no ML deps, fully unit-tested)
   report.py               base vs fine-tuned Markdown report
-  tracking.py             saves the training log (loss curve data) as JSON
+  tracking.py             saves the training log (loss curve data) as JSON and summarises it
+  plot.py                 loss / learning-rate curves PNG from the training log
+  envinfo.py              records library + GPU versions for reproducibility
+  modelcard.py            builds (and optionally uploads) the Hub model card
   hub.py                  download the last checkpoint from the Hub for resuming
 tests/                    pytest suite for everything that does not need a GPU
 notebooks/colab_run.ipynb thin Colab runner
 Makefile                  one command per step
+.github/workflows/ci.yml  lint, format check and tests on every push / pull request
+LICENSE                   MIT
 ```
 
 ---
@@ -138,6 +155,13 @@ Each decision below states the alternative we considered and why we picked this 
   widely used QLoRA defaults. We deliberately did not tune them: a clear, reproducible
   baseline is worth more here than squeezing out the last point.
 
+### fp16 on a T4 and float32 adapter weights
+A free Colab T4 has no bfloat16 support, so training uses fp16 mixed precision. Recent TRL
+versions store the QLoRA adapter weights in bfloat16, which the fp16 gradient scaler cannot
+handle (`_amp_foreach_non_finite_check_and_unscale_cuda not implemented for BFloat16`).
+`train.py` therefore upcasts the small trainable adapter to float32 when `fp16: true`. On an
+A100/L4 use `bf16: true, fp16: false` and this step is skipped.
+
 ### Loss on the SQL only (`completion_only_loss`)
 Data is formatted as `prompt` (system + schema + question) and `completion` (the SQL). TRL
 then computes the loss on the completion only. The model is rewarded for writing correct SQL,
@@ -154,6 +178,12 @@ greedy decoding for both evaluations means any improvement comes from the weight
 | Valid SQL rate | Does the query run on the schema without error? Catches hallucinated tables/columns and malformed SQL. |
 | Execution accuracy | Gold and predicted queries run on the same database; results are compared. Rewards equivalent queries that exact match would reject. |
 | Execution accuracy (non-empty gold) | Same, but only where the gold query returns rows, which removes trivial "both empty" matches. |
+
+**Scorer sanity checks.** The unit tests include deliberately wrong queries that must be
+rejected: a different string literal, an off-by-one numeric threshold (`> 56` vs `> 57`),
+`>` vs `>=`, `AVG` vs `SUM`, `MAX` vs `MIN`, a missing `DISTINCT`, and `ASC` vs `DESC`. To make
+threshold errors visible, the synthetic rows contain every number in the gold query plus
+its neighbours (n-1, n+1).
 
 **Important limitation, stated honestly:** the dataset contains schemas but *no table rows*.
 Running queries on empty tables would make everything match, so `sql_eval.py` fills an
@@ -203,10 +233,25 @@ Experiments are reproduced by version-controlling the config, not by editing cod
   Locally run `tensorboard --logdir outputs/`.
 - **Committed record:** after training, `results/training_log.json` holds the train and
   validation loss per logged step, so the curve is reviewable straight from the repository.
+  `make plot` turns it into `results/loss_curve.png`, which the top of this README embeds.
 - **Outcome metrics:** `results/*_metrics.json`, `*_predictions.jsonl` and `RESULTS.md`.
 - **Why not MLflow or W&B?** They add an account or a server to set up. For a single,
   reproducible run, config-in-git plus committed logs and results gives the same audit trail
   with no extra moving parts. If we ran many experiments, we would add one.
+
+### Reproducibility record
+`make env` writes `results/environment.txt` with the Python, library and GPU versions of the
+run. The source was also checked against transformers 5.26 and trl 1.19; the recorded file is
+the authoritative list for the reported numbers.
+
+### Model card, license and CI
+- `make modelcard` generates a model card (base model, dataset, metrics, usage snippet) and
+  can upload it as the adapter repo's `README.md`, so the Hub page is self-explanatory.
+  It replaces the short auto-generated card the Trainer creates.
+- The code is MIT licensed. The base model (Qwen2.5-1.5B) is Apache-2.0 and the dataset is
+  CC-BY-4.0 (derived from WikiSQL and Spider); keep the attribution if you reuse the adapter.
+- GitHub Actions runs lint, format check and the unit tests on Python 3.10 and 3.12 for every
+  push and pull request. It installs only the lightweight `dev` extras, so it needs no GPU.
 
 ### Tests
 `make test` covers the data split (sizes, disjointness, determinism), de-duplication,
@@ -217,15 +262,19 @@ prompt formatting, SQL extraction from messy model output, config validation, ev
 ---
 
 ## Known limitations
+- **Train and test can share table schemas.** The split is random, and the dataset reuses tables
+  across questions. The exact share is measured and reported in `results/RESULTS.md`. Scores
+  can therefore be optimistic for completely unseen schemas. A split grouped by schema would be
+  stricter, and is the natural next step.
 - Execution accuracy uses synthetic rows (see above), so it approximates execution on real data.
 - The dataset targets simple-to-moderate single-database queries (WikiSQL and Spider derived);
   the model is not evaluated on very large schemas or on other SQL dialects.
 - Single training run with a fixed seed. Differences of about one point should not be
   over-interpreted on a 200-example test set.
 - Library APIs (notably `trl` and `transformers`) change between releases; for example
-  `warmup_ratio` was removed, so warmup steps are computed in `schedule.py`. The code was
-  checked against transformers 5.26 and trl 1.19. `pyproject.toml` sets minimum versions;
-  if a newer release breaks a keyword argument, pin the previous version.
+  `warmup_ratio` was removed, so warmup steps are computed in `schedule.py`. The versions
+  used for the reported run are in `results/environment.txt`. `pyproject.toml` sets minimum
+  versions; if a newer release breaks a keyword argument, pin the previous version.
 
 ## AI assistance disclosure
 Parts of this repository were written with the help of an AI assistant (Claude) and then
