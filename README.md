@@ -17,12 +17,21 @@ before/after evaluation that actually executes the generated SQL.
 
 | Metric | Base | Fine-tuned | Change |
 |---|---|---|---|
-| Exact match (normalised SQL) | _tbd_ | _tbd_ | _tbd_ |
-| Valid SQL rate | _tbd_ | _tbd_ | _tbd_ |
-| Execution accuracy | _tbd_ | _tbd_ | _tbd_ |
-| Execution accuracy (non-empty gold results) | _tbd_ | _tbd_ | _tbd_ |
+| Exact match (normalised SQL) | 18.0% | 77.0% | +59.0% |
+| Valid SQL rate (runs on schema) | 97.5% | 99.0% | +1.5% |
+| Execution accuracy | 89.8% | 94.4% | +4.6% |
+| Execution accuracy (non-empty gold results) | 82.0% | 91.8% | +9.8% |
 
-Adapter on the Hub: `https://huggingface.co/<your-username>/qwen2.5-1.5b-text2sql-lora`
+Share of test examples whose table schema also appears in the training split: 1.0% (random split).
+
+## Training summary
+
+- Runtime: 28.7 minutes
+- Optimizer steps: 626
+- Train loss: 0.1527 -> 0.0181
+- Validation loss: 0.0538 -> 0.0311
+
+Adapter on the Hub: `https://huggingface.co/Aishwaya47/qwen2.5-1.5b-text2sql-lora`
 
 Training and validation loss (`make plot`, from `results/training_log.json`):
 
