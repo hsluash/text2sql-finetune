@@ -306,6 +306,3 @@ prompt formatting, SQL extraction from messy model output, config validation, ev
   used for the reported run are in `results/environment.txt`. `pyproject.toml` sets minimum
   versions; if a newer release breaks a keyword argument, pin the previous version.
 
-## AI assistance disclosure
-Parts of this repository were written with the help of an AI assistant (Claude) and then
-reviewed, run, and adapted by the author.
