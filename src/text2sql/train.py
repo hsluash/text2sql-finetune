@@ -20,6 +20,7 @@ from text2sql.config import load_config
 from text2sql.data import prepare_splits, to_prompt_completion
 from text2sql.hub import fetch_last_checkpoint
 from text2sql.modeling import load_base_model, load_tokenizer
+from text2sql.schedule import compute_warmup_steps
 from text2sql.tracking import save_log_history
 
 logger = logging.getLogger("text2sql.train")
@@ -71,6 +72,15 @@ def main() -> None:
         task_type="CAUSAL_LM",
     )
 
+    warmup_steps = compute_warmup_steps(
+        len(splits.train),
+        tcfg.per_device_train_batch_size,
+        tcfg.gradient_accumulation_steps,
+        tcfg.num_train_epochs,
+        tcfg.warmup_ratio,
+    )
+    logger.info("Warmup steps: %d", warmup_steps)
+
     sft_config = SFTConfig(
         output_dir=tcfg.output_dir,
         num_train_epochs=tcfg.num_train_epochs,
@@ -79,7 +89,7 @@ def main() -> None:
         gradient_accumulation_steps=tcfg.gradient_accumulation_steps,
         learning_rate=tcfg.learning_rate,
         lr_scheduler_type="cosine",
-        warmup_ratio=tcfg.warmup_ratio,
+        warmup_steps=warmup_steps,
         weight_decay=tcfg.weight_decay,
         logging_steps=tcfg.logging_steps,
         eval_strategy="steps",

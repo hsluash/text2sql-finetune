@@ -83,6 +83,7 @@ src/text2sql/
   data.py                 load, dedupe, deterministic split, TRL formatting
   modeling.py             4-bit model + tokenizer loading (shared by train/eval)
   train.py                QLoRA fine-tuning with Hub checkpointing / resume
+  schedule.py             converts the warmup ratio into optimizer steps
   evaluate.py             generate + score on the held-out test set
   sql_eval.py             SQLite-based metrics (no ML deps, fully unit-tested)
   report.py               base vs fine-tuned Markdown report
@@ -221,8 +222,10 @@ prompt formatting, SQL extraction from messy model output, config validation, ev
   the model is not evaluated on very large schemas or on other SQL dialects.
 - Single training run with a fixed seed. Differences of about one point should not be
   over-interpreted on a 200-example test set.
-- Library APIs (notably `trl`) change between releases. `pyproject.toml` sets minimum
-  versions; if a newer release breaks a keyword argument, pin the previous version.
+- Library APIs (notably `trl` and `transformers`) change between releases; for example
+  `warmup_ratio` was removed, so warmup steps are computed in `schedule.py`. The code was
+  checked against transformers 5.26 and trl 1.19. `pyproject.toml` sets minimum versions;
+  if a newer release breaks a keyword argument, pin the previous version.
 
 ## AI assistance disclosure
 Parts of this repository were written with the help of an AI assistant (Claude) and then
