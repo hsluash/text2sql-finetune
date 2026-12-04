@@ -38,3 +38,22 @@ def test_report_includes_overlap_and_training_summary():
     assert "42.0%" in out
     assert "Runtime: 12.5 minutes" in out
     assert "Validation loss: 1.0 -> 0.35" in out
+
+
+def test_report_has_quote_insensitive_row():
+    base_p = [
+        {
+            **_pred(False),
+            "gold": 'SELECT a FROM t WHERE b = "x"',
+            "prediction": "SELECT a FROM t WHERE b = 'x'",
+        }
+    ]
+    ft_p = [
+        {
+            **_pred(True),
+            "gold": 'SELECT a FROM t WHERE b = "x"',
+            "prediction": 'SELECT a FROM t WHERE b = "x"',
+        }
+    ]
+    out = build_report(METRICS, {**METRICS}, base_p, ft_p)
+    assert "| Exact match, ignoring quote style | 100.0% | 100.0% | +0.0% |" in out

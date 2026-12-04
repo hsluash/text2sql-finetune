@@ -1,6 +1,6 @@
 CONFIG ?= configs/train.yaml
 
-.PHONY: install install-dev lint format test baseline train finetuned report plot env modelcard
+.PHONY: rescore install install-dev lint format test baseline train finetuned report plot env modelcard
 
 install:            ## Runtime + training dependencies (use on Colab / GPU machine)
 	pip install -e ".[train]"
@@ -26,6 +26,9 @@ train:              ## Fine-tune. Usage: make train HUB=user/repo [RESUME=1]
 
 finetuned:          ## Evaluate the fine-tuned adapter. Usage: make finetuned ADAPTER=user/repo
 	python -m text2sql.evaluate --config $(CONFIG) --tag finetuned --adapter $(ADAPTER)
+
+rescore:            ## Re-score saved predictions with the current scorer (no GPU)
+	python -m text2sql.rescore
 
 report:             ## Build results/RESULTS.md from the two metric files
 	python -m text2sql.report

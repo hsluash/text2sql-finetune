@@ -11,18 +11,32 @@ before/after evaluation that actually executes the generated SQL.
 
 ## Results
 
-> Fill this table from `results/RESULTS.md` after running the pipeline (Quick start, step 2 or 3).
-> Numbers are produced by `make report`; none are hand-written. The loss curve data is in
-> `results/training_log.json`.
+> Numbers come from `results/RESULTS.md`, which `make report` generates from the saved metrics
+> and predictions. The loss curve data is in `results/training_log.json`.
 
 | Metric | Base | Fine-tuned | Change |
 |---|---|---|---|
-| Exact match (normalised SQL) | 18.0% | 77.0% | +59.0% |
+| Exact match (normalised SQL) | 15.0% | 75.5% | +60.5% |
+| Exact match, ignoring quote style | 45.0% | 76.0% | +31.0% |
 | Valid SQL rate (runs on schema) | 97.5% | 99.0% | +1.5% |
-| Execution accuracy | 89.8% | 94.4% | +4.6% |
-| Execution accuracy (non-empty gold results) | 82.0% | 91.8% | +9.8% |
+| Execution accuracy | 61.7% | 88.3% | +26.5% |
+| Execution accuracy (non-empty gold results) | 57.1% | 87.6% | +30.6% |
 
 Share of test examples whose table schema also appears in the training split: 1.0% (random split).
+
+### How to read these results
+- **Execution accuracy is the most meaningful number:** 61.7% to 88.3% on 196 scorable test
+  queries (4 of the 200 gold queries cannot be run on their synthetic schema and are excluded).
+  Of those 196, 170 return rows, so most matches are not trivial "both empty" results.
+- **Strict exact match overstates the gain.** The dataset writes text values in double quotes,
+  while the base model mostly writes single quotes. Ignoring quote style, the base model's exact
+  match is 45.0% instead of 15.0%. So about 30 of the 60 points are the model learning the dataset's
+  formatting convention, and the remaining roughly 31 points are queries that became correct.
+- **The base model rarely wrote broken SQL** (97.5% valid). The improvement is mainly in writing
+  the *right* query: correct columns, conditions and aggregation, in the dataset's style.
+- **Caveats:** one training run, 200 test examples (sampling noise is roughly +/-3-4 points), and
+  execution runs on synthetic rows rather than the original databases. A 26-point change is well
+  outside that noise; differences of a few points are not meaningful.
 
 ## Training summary
 
@@ -64,6 +78,7 @@ make env                                       # versions + GPU       -> results
 make baseline                                  # evaluate the base model -> results/base_*.{json,jsonl}
 make train HUB=<user>/<repo>                   # QLoRA fine-tune; add RESUME=1 to continue
 make finetuned ADAPTER=<user>/<repo>           # evaluate the adapter -> results/finetuned_*.{json,jsonl}
+make rescore                                   # re-score saved predictions after a scorer change (no GPU)
 make report                                    # results/RESULTS.md
 make plot                                      # results/loss_curve.png
 make modelcard HUB=<user>/<repo> PUSH=1        # model card -> results/MODEL_CARD.md and the Hub repo
@@ -108,6 +123,7 @@ src/text2sql/
   evaluate.py             generate + score on the held-out test set
   sql_eval.py             SQLite-based metrics (no ML deps, fully unit-tested)
   report.py               base vs fine-tuned Markdown report
+  rescore.py              re-scores saved predictions with the current scorer (no GPU)
   tracking.py             saves the training log (loss curve data) as JSON and summarises it
   plot.py                 loss / learning-rate curves PNG from the training log
   envinfo.py              records library + GPU versions for reproducibility
@@ -180,13 +196,18 @@ not for memorising the schema text it is given.
 `prompts.py` is the single source of truth. Using an identical prompt and identical
 greedy decoding for both evaluations means any improvement comes from the weights alone.
 
-### Evaluation: four metrics, with the limits stated
+### Evaluation: five metrics, with the limits stated
 | Metric | What it tells you |
 |---|---|
 | Exact match | Strictest check (after lower-casing and whitespace normalisation, string literals preserved). It under-counts correct queries written differently. |
+| Exact match, ignoring quote style | Same, but "x" and 'x' count as equal. Separates formatting from real mistakes (the dataset uses double quotes, most models single). |
 | Valid SQL rate | Does the query run on the schema without error? Catches hallucinated tables/columns and malformed SQL. |
 | Execution accuracy | Gold and predicted queries run on the same database; results are compared. Rewards equivalent queries that exact match would reject. |
 | Execution accuracy (non-empty gold) | Same, but only where the gold query returns rows, which removes trivial "both empty" matches. |
+
+**Text values** are quoted both ways in the dataset (`'x'` and `"x"`). Both are handled when
+building the synthetic rows and when comparing queries; SQLite reads a double-quoted word that
+is not a column name as text.
 
 **Scorer sanity checks.** The unit tests include deliberately wrong queries that must be
 rejected: a different string literal, an off-by-one numeric threshold (`> 56` vs `> 57`),
@@ -271,10 +292,10 @@ prompt formatting, SQL extraction from messy model output, config validation, ev
 ---
 
 ## Known limitations
-- **Train and test can share table schemas.** The split is random, and the dataset reuses tables
-  across questions. The exact share is measured and reported in `results/RESULTS.md`. Scores
-  can therefore be optimistic for completely unseen schemas. A split grouped by schema would be
-  stricter, and is the natural next step.
+- **Train and test schemas barely overlap.** The split is random, but only 1.0% of test examples
+  share a table schema with the training split (measured, see `results/RESULTS.md`), so schema
+  leakage is not a concern here. Questions on the same kind of table are still similar, so a
+  split grouped by source dataset would be a stricter test.
 - Execution accuracy uses synthetic rows (see above), so it approximates execution on real data.
 - The dataset targets simple-to-moderate single-database queries (WikiSQL and Spider derived);
   the model is not evaluated on very large schemas or on other SQL dialects.

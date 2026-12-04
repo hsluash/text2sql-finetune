@@ -6,6 +6,7 @@ import argparse
 import json
 from pathlib import Path
 
+from text2sql.sql_eval import normalize_ignoring_quote_style
 from text2sql.tracking import summarize_training
 
 METRIC_ROWS = [
@@ -19,6 +20,17 @@ METRIC_ROWS = [
 def _read_jsonl(path: Path) -> list[dict]:
     with open(path, encoding="utf-8") as f:
         return [json.loads(line) for line in f if line.strip()]
+
+
+def quote_insensitive_exact_match(preds: list[dict]) -> float:
+    """Exact match after treating "x" and 'x' as the same literal (computed from predictions)."""
+    if not preds:
+        return 0.0
+    hits = sum(
+        normalize_ignoring_quote_style(p["prediction"]) == normalize_ignoring_quote_style(p["gold"])
+        for p in preds
+    )
+    return hits / len(preds)
 
 
 def build_report(
@@ -43,6 +55,12 @@ def build_report(
     for label, key in METRIC_ROWS:
         b, f = base[key], finetuned[key]
         lines.append(f"| {label} | {b:.1%} | {f:.1%} | {f - b:+.1%} |")
+        if key == "exact_match":
+            bq = quote_insensitive_exact_match(base_preds)
+            fq = quote_insensitive_exact_match(ft_preds)
+            lines.append(
+                f"| Exact match, ignoring quote style | {bq:.1%} | {fq:.1%} | {fq - bq:+.1%} |"
+            )
 
     if "schema_overlap_with_train" in base:
         lines += [
