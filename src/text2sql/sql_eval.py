@@ -5,6 +5,8 @@ against empty tables would make every query "match". To get a meaningful signal
 we build an in-memory SQLite database from the schema and fill it with small,
 deterministic synthetic rows. The values mentioned in the *gold* query are mixed
 into those rows, so filters such as ``WHERE name = 'Alice'`` select real rows.
+The dataset quotes text both ways ('Alice' and "Alice"; SQLite reads a
+double-quoted word that is not a column name as text), so both are handled.
 The gold and the predicted query then run on the same database and their result
 sets are compared.
 
@@ -21,14 +23,15 @@ from dataclasses import dataclass
 N_ROWS = 25
 QUERY_TIMEOUT_SECONDS = 2.0
 
-_LITERAL_RE = re.compile(r"('(?:[^']|'')*')")
+# A single- or double-quoted literal; a doubled quote inside is an escaped quote.
+_LITERAL_RE = re.compile(r"""('(?:[^']|'')*'|"(?:[^"]|"")*")""")
 _NUMBER_RE = re.compile(r"(?<![\w.])-?\d+(?:\.\d+)?(?![\w.])")
 _NUMERIC_TYPE_HINTS = ("INT", "NUM", "REAL", "FLOA", "DOUB", "DEC")
 
 
 # ---------------------------------------------------------------- normalisation
 def normalize_sql(sql: str) -> str:
-    """Lower-case and collapse whitespace outside of string literals."""
+    """Lower-case and collapse whitespace outside of quoted literals."""
     parts = _LITERAL_RE.split(sql.strip().rstrip(";").strip())
     out = []
     for i, part in enumerate(parts):
@@ -39,11 +42,13 @@ def normalize_sql(sql: str) -> str:
 # ----------------------------------------------------------- literal harvesting
 def harvest_literals(sql: str) -> tuple[list[str], list[int | float]]:
     """Return (string literals, numeric literals) that appear in a query."""
-    strings = [m[1:-1].replace("''", "'") for m in _LITERAL_RE.findall(sql) if m.startswith("'")]
+    strings = [m[1:-1].replace(m[0] * 2, m[0]) for m in _LITERAL_RE.findall(sql)]
     without_strings = _LITERAL_RE.sub(" ", sql)
-    numbers: list[int | float] = [
-        float(n) if "." in n else int(n) for n in _NUMBER_RE.findall(without_strings)
-    ]
+    candidates = _NUMBER_RE.findall(without_strings)
+    # Quoted numbers such as "1990" also go into numeric columns: SQLite compares
+    # them as numbers there, so the filter still selects rows.
+    candidates += [s for s in strings if _NUMBER_RE.fullmatch(s)]
+    numbers: list[int | float] = [float(n) if "." in n else int(n) for n in candidates]
     return list(dict.fromkeys(strings)), list(dict.fromkeys(numbers))
 
 
@@ -78,8 +83,9 @@ def build_database(context: str, gold_sql: str) -> sqlite3.Connection:
                 values = []
                 for j, column in enumerate(columns):
                     pool = numeric_pool if _is_numeric(column[2]) else text_pool
-                    # Offsetting by column index varies rows while guaranteeing every pool
-                    # value (including the gold literals) appears in every column.
+                    # Offsetting by column index varies the rows. Every pool value (including
+                    # the gold literals) appears in every column while the pool has at most
+                    # N_ROWS values.
                     values.append(pool[(i + j) % len(pool)])
                 # OR IGNORE: skip rows violating PRIMARY KEY / UNIQUE constraints.
                 conn.execute(f'INSERT OR IGNORE INTO "{table}" VALUES ({placeholders})', values)

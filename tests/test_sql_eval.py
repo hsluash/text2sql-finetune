@@ -77,3 +77,36 @@ def test_aggregate():
     assert metrics["n_examples"] == 2
     assert metrics["exact_match"] == 0.5
     assert metrics["valid_sql_rate"] == 1.0
+
+
+# The dataset quotes text values both ways; "..." must behave like '...'.
+CITY = "CREATE TABLE city (Census_Ranking VARCHAR, Status VARCHAR, year INTEGER)"
+
+
+def test_harvest_double_quoted_literals():
+    strings, numbers = harvest_literals('SELECT a FROM t WHERE b = "x""y" AND c = "1990"')
+    assert strings == ['x"y', "1990"]
+    assert numbers == [1990]
+
+
+def test_normalize_keeps_double_quoted_case():
+    assert normalize_sql('SELECT A FROM t WHERE b = "Alice"') == 'select a from t where b = "Alice"'
+
+
+def test_double_quoted_gold_literal_selects_rows():
+    gold = 'SELECT Census_Ranking FROM city WHERE Status = "Village"'
+    s = score_example(CITY, gold, gold)
+    assert s.exec_match and s.gold_nonempty
+
+
+def test_wrong_double_quoted_value_is_detected():
+    gold = 'SELECT Census_Ranking FROM city WHERE Status = "Village"'
+    pred = 'SELECT Census_Ranking FROM city WHERE Status = "Town"'
+    s = score_example(CITY, gold, pred)
+    assert s.valid_sql and not s.exec_match
+
+
+def test_quoted_number_reaches_numeric_column():
+    gold = 'SELECT Status FROM city WHERE year = "1990"'
+    s = score_example(CITY, gold, gold)
+    assert s.gold_nonempty

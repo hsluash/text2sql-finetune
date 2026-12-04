@@ -7,7 +7,11 @@ made under identical numerical conditions.
 from __future__ import annotations
 
 import torch
+import transformers
 from transformers import AutoModelForCausalLM, AutoTokenizer, BitsAndBytesConfig
+
+# transformers 5 renamed `torch_dtype` to `dtype` in from_pretrained.
+_DTYPE_KWARG = "dtype" if int(transformers.__version__.split(".")[0]) >= 5 else "torch_dtype"
 
 
 def load_tokenizer(model_id: str, padding_side: str = "right"):
@@ -19,7 +23,12 @@ def load_tokenizer(model_id: str, padding_side: str = "right"):
 
 
 def load_base_model(model_id: str, compute_dtype: torch.dtype = torch.float16):
-    """Load the base model quantised to 4-bit NF4 (fits a free Colab T4)."""
+    """Load the base model quantised to 4-bit NF4 (fits a free Colab T4).
+
+    The dtype is set explicitly: otherwise recent transformers loads the
+    non-quantised layers in the checkpoint's bfloat16, which a T4 does not
+    support and which breaks fp16 mixed-precision training.
+    """
     quantization = BitsAndBytesConfig(
         load_in_4bit=True,
         bnb_4bit_quant_type="nf4",
@@ -30,4 +39,5 @@ def load_base_model(model_id: str, compute_dtype: torch.dtype = torch.float16):
         model_id,
         quantization_config=quantization,
         device_map="auto",
+        **{_DTYPE_KWARG: compute_dtype},
     )

@@ -119,6 +119,11 @@ def main() -> None:
         processing_class=tokenizer,
         peft_config=peft_config,
     )
+    # Trainable LoRA weights must be float32: the fp16 gradient scaler cannot
+    # unscale fp16/bf16 gradients ("not implemented for 'BFloat16'").
+    for param in trainer.model.parameters():
+        if param.requires_grad:
+            param.data = param.data.float()
 
     resume_path = None
     if args.resume:
