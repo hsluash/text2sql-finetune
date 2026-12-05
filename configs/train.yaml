@@ -1,0 +1,41 @@
+# All experiment settings live here. Nothing is hard-coded in the scripts.
+data:
+  dataset_id: b-mc2/sql-create-context
+  train_size: 5000
+  val_size: 200
+  test_size: 200
+  seed: 42
+
+model:
+  base_model_id: Qwen/Qwen2.5-1.5B-Instruct
+  max_length: 512            # tokens per example (prompt + answer)
+
+lora:
+  r: 16
+  alpha: 32
+  dropout: 0.05
+  target_modules: [q_proj, k_proj, v_proj, o_proj, gate_proj, up_proj, down_proj]
+
+training:
+  output_dir: outputs/qwen2.5-1.5b-text2sql
+  hub_model_id: null         # e.g. "your-username/qwen2.5-1.5b-text2sql-lora"; or pass --hub-model-id
+  hub_private: false
+  num_train_epochs: 2
+  per_device_train_batch_size: 4
+  per_device_eval_batch_size: 4
+  gradient_accumulation_steps: 4
+  learning_rate: 2.0e-4
+  warmup_ratio: 0.03
+  weight_decay: 0.0
+  logging_steps: 10
+  eval_steps: 100
+  save_steps: 100
+  fp16: true                 # Colab T4 has no bf16. Set bf16: true / fp16: false on A100/L4.
+  bf16: false
+  seed: 42
+  report_to: tensorboard     # or "none"
+
+evaluation:
+  batch_size: 16
+  max_new_tokens: 128
+  results_dir: results
