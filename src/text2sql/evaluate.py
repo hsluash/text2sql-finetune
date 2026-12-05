@@ -21,6 +21,7 @@ logger = logging.getLogger("text2sql.evaluate")
 
 
 def parse_args() -> argparse.Namespace:
+    """Command-line options: config path, run tag (base / finetuned) and optional adapter."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--config", default="configs/train.yaml")
     parser.add_argument("--tag", required=True, help="Label for the output files, e.g. base.")
@@ -45,12 +46,14 @@ def generate(model, tokenizer, rows: list[dict], batch_size: int, max_new_tokens
         ]
         inputs = tokenizer(prompts, return_tensors="pt", padding=True).to(model.device)
         with torch.no_grad():
+            # Greedy decoding (do_sample=False): same model + same data -> same numbers.
             generated = model.generate(
                 **inputs,
                 max_new_tokens=max_new_tokens,
                 do_sample=False,
                 pad_token_id=tokenizer.pad_token_id,
             )
+        # Drop the prompt tokens (left-padded, so all prompts end at the same position).
         new_tokens = generated[:, inputs["input_ids"].shape[1] :]
         outputs.extend(tokenizer.batch_decode(new_tokens, skip_special_tokens=True))
         logger.info("Generated %d/%d", min(start + batch_size, len(rows)), len(rows))
@@ -58,6 +61,7 @@ def generate(model, tokenizer, rows: list[dict], batch_size: int, max_new_tokens
 
 
 def main() -> None:
+    """Generate SQL for the held-out test set, score it and write metrics + predictions."""
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     args = parse_args()
     cfg = load_config(args.config)
