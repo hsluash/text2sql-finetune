@@ -22,3 +22,19 @@ def test_report_contains_table_and_fixed_examples():
     out = build_report(METRICS, ft, [_pred(False)], [_pred(True)])
     assert "| Execution accuracy | 20.0% | 80.0% | +60.0% |" in out
     assert "Examples fixed by fine-tuning" in out
+
+
+def test_report_includes_overlap_and_training_summary():
+    base = {**METRICS, "schema_overlap_with_train": 0.42}
+    training = {
+        "train_runtime_minutes": 12.5,
+        "total_steps": 626,
+        "first_train_loss": 1.2,
+        "last_train_loss": 0.3,
+        "first_eval_loss": 1.0,
+        "last_eval_loss": 0.35,
+    }
+    out = build_report(base, {**METRICS}, [_pred(False)], [_pred(True)], training=training)
+    assert "42.0%" in out
+    assert "Runtime: 12.5 minutes" in out
+    assert "Validation loss: 1.0 -> 0.35" in out

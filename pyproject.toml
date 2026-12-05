@@ -7,6 +7,7 @@ name = "text2sql-finetune"
 version = "0.1.0"
 description = "QLoRA fine-tuning of Qwen2.5-1.5B-Instruct for text-to-SQL, with execution-based evaluation."
 readme = "README.md"
+license = { text = "MIT" }
 requires-python = ">=3.10"
 dependencies = [
     "pydantic>=2.5",
@@ -24,9 +25,11 @@ train = [
     "accelerate>=0.34",
     "huggingface_hub>=0.25",
     "tensorboard>=2.14",
+    "matplotlib>=3.8",
 ]
 dev = [
     "pytest>=8.0",
+    "matplotlib>=3.8",
     "ruff>=0.5",
 ]
 

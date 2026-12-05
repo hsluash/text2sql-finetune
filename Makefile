@@ -1,6 +1,6 @@
 CONFIG ?= configs/train.yaml
 
-.PHONY: install install-dev lint test baseline train finetuned report
+.PHONY: install install-dev lint format test baseline train finetuned report plot env modelcard
 
 install:            ## Runtime + training dependencies (use on Colab / GPU machine)
 	pip install -e ".[train]"
@@ -10,6 +10,10 @@ install-dev:        ## Lightweight dev setup: logic tests only, no GPU libraries
 
 lint:
 	ruff check src tests
+	ruff format --check src tests
+
+format:
+	ruff format src tests
 
 test:
 	pytest -q
@@ -17,11 +21,20 @@ test:
 baseline:           ## Evaluate the untouched base model on the held-out test set
 	python -m text2sql.evaluate --config $(CONFIG) --tag base
 
-train:              ## Fine-tune (add RESUME=1 to continue from the Hub checkpoint)
-	python -m text2sql.train --config $(CONFIG) $(if $(RESUME),--resume,)
+train:              ## Fine-tune. Usage: make train HUB=user/repo [RESUME=1]
+	python -m text2sql.train --config $(CONFIG) $(if $(HUB),--hub-model-id $(HUB),) $(if $(RESUME),--resume,)
 
 finetuned:          ## Evaluate the fine-tuned adapter. Usage: make finetuned ADAPTER=user/repo
 	python -m text2sql.evaluate --config $(CONFIG) --tag finetuned --adapter $(ADAPTER)
 
 report:             ## Build results/RESULTS.md from the two metric files
 	python -m text2sql.report
+
+plot:               ## Loss curves PNG from results/training_log.json
+	python -m text2sql.plot
+
+env:                ## Record library / GPU versions to results/environment.txt
+	python -m text2sql.envinfo
+
+modelcard:          ## Build results/MODEL_CARD.md. Usage: make modelcard HUB=user/repo [PUSH=1]
+	python -m text2sql.modelcard --config $(CONFIG) --hub-id $(HUB) $(if $(PUSH),--push,)
