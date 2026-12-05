@@ -1,5 +1,10 @@
 # text2sql-finetune
 
+[![CI](https://github.com/hsluash/text2sql-finetune/actions/workflows/ci.yml/badge.svg)](https://github.com/hsluash/text2sql-finetune/actions/workflows/ci.yml)
+![Python](https://img.shields.io/badge/python-3.10%20%7C%203.12-blue)
+![License](https://img.shields.io/badge/license-MIT-green)
+![Model](https://img.shields.io/badge/model-Qwen2.5--1.5B%20%2B%20LoRA-orange)
+
 Fine-tune a 1.5B-parameter open model (**Qwen2.5-1.5B-Instruct**) to turn a natural-language
 question plus a database schema into a **SQLite query**, and *prove* the improvement with a
 before/after evaluation that actually executes the generated SQL.
@@ -9,20 +14,43 @@ before/after evaluation that actually executes the generated SQL.
 > **Our objective:** raise text-to-SQL quality (exact match and execution accuracy) on a
 > held-out test set, compared with the untouched base model.
 
+**Contents:** [Results](#results) · [Training summary](#training-summary) · [Quick start](#quick-start) ·
+[How it works](#how-it-works) · [Project layout](#project-layout) ·
+[Design decisions](#why-these-choices-design-decisions) · [Limitations](#known-limitations)
+
 ## Results
+
+**Objective met:** on 196 scorable held-out queries, execution accuracy rises from **61.7% to 88.3%**
+(+26.5 points) after fine-tuning a 1.5B-parameter model on an open Hugging Face dataset, and the
+gain is statistically significant (see below).
 
 > Numbers come from `results/RESULTS.md`, which `make report` generates from the saved metrics
 > and predictions. The loss curve data is in `results/training_log.json`.
 
 | Metric | Base | Fine-tuned | Change |
 |---|---|---|---|
-| Exact match (normalised SQL) | 15.0% | 75.5% | +60.5% |
-| Exact match, ignoring quote style | 45.0% | 76.0% | +31.0% |
-| Valid SQL rate (runs on schema) | 97.5% | 99.0% | +1.5% |
-| Execution accuracy | 61.7% | 88.3% | +26.5% |
-| Execution accuracy (non-empty gold results) | 57.1% | 87.6% | +30.6% |
+| Exact match (normalised SQL) | 15.0% | 75.5% | +60.5 pts |
+| Exact match, ignoring quote style | 45.0% | 76.0% | +31.0 pts |
+| Valid SQL rate (runs on schema) | 97.5% | 99.0% | +1.5 pts |
+| Execution accuracy | 61.7% | 88.3% | +26.5 pts |
+| Execution accuracy (non-empty gold results) | 57.1% | 87.6% | +30.6 pts |
 
 Share of test examples whose table schema also appears in the training split: 1.0% (random split).
+
+![Base vs fine-tuned metrics](results/results_comparison.png)
+
+### Is the gain real or noise?
+Both models answer the same 200 test questions, so they can be compared pair by pair
+(`make significance`, no GPU needed; details in `results/significance.json`):
+
+| | |
+|---|---|
+| Queries the fine-tuned model fixed / broke | **54 fixed, 2 broken** |
+| McNemar exact test (paired) | p ≈ 4e-14 |
+| Change in execution accuracy, 95% bootstrap CI | +26.0 points (+20.0 to +32.5) |
+
+Here every test example counts and an unscorable query is a miss, so these accuracies (60.5% to
+86.5%) are slightly lower than the headline numbers, which exclude the 4 unscorable examples.
 
 ### How to read these results
 - **Execution accuracy is the most meaningful number:** 61.7% to 88.3% on 196 scorable test
@@ -80,7 +108,8 @@ make train HUB=<user>/<repo>                   # QLoRA fine-tune; add RESUME=1 t
 make finetuned ADAPTER=<user>/<repo>           # evaluate the adapter -> results/finetuned_*.{json,jsonl}
 make rescore                                   # re-score saved predictions after a scorer change (no GPU)
 make report                                    # results/RESULTS.md
-make plot                                      # results/loss_curve.png
+make significance                              # paired significance test -> results/significance.json
+make plot                                      # results/loss_curve.png and results/results_comparison.png
 make modelcard HUB=<user>/<repo> PUSH=1        # model card -> results/MODEL_CARD.md and the Hub repo
 ```
 If Colab disconnects mid-training: reinstall, then run the same train command with `RESUME=1`
@@ -97,14 +126,22 @@ reduce `train_size` or `num_train_epochs` in `configs/train.yaml`.
 
 ## How it works
 
-```
-b-mc2/sql-create-context ──► dedupe ─► seeded shuffle ─► test(200) | val(200) | train(5000)
-                                                          │
- base model (4-bit) ──► evaluate ──► results/base_*       │
-        │                                                 ▼
-        └──► QLoRA fine-tune on train (loss on SQL only) ──► adapter on HF Hub
-                                                          │
- base model + adapter (4-bit) ──► evaluate ──► results/finetuned_* ──► RESULTS.md
+```mermaid
+flowchart TD
+    D["b-mc2/sql-create-context<br/>78.6k examples"] --> P["dedupe, seeded shuffle"]
+    P --> TR["train 5,000"]
+    P --> VA["validation 200"]
+    P --> TE["test 200"]
+    BASE["Qwen2.5-1.5B-Instruct<br/>(4-bit)"] --> EB["evaluate base<br/>results/base_*"]
+    TE --> EB
+    TR --> FT["QLoRA fine-tune<br/>loss on the SQL only"]
+    VA --> FT
+    BASE --> FT
+    FT --> AD["LoRA adapter<br/>on the HF Hub"]
+    AD --> EF["evaluate base + adapter<br/>results/finetuned_*"]
+    TE --> EF
+    EB --> R["RESULTS.md, charts,<br/>significance test"]
+    EF --> R
 ```
 
 Evaluation generates one query per test example with greedy decoding, extracts the SQL, then
@@ -123,9 +160,10 @@ src/text2sql/
   evaluate.py             generate + score on the held-out test set
   sql_eval.py             SQLite-based metrics (no ML deps, fully unit-tested)
   report.py               base vs fine-tuned Markdown report
+  significance.py         paired significance test of the gain (McNemar + bootstrap CI)
   rescore.py              re-scores saved predictions with the current scorer (no GPU)
   tracking.py             saves the training log (loss curve data) as JSON and summarises it
-  plot.py                 loss / learning-rate curves PNG from the training log
+  plot.py                 loss / learning-rate curves and the base-vs-fine-tuned bar chart
   envinfo.py              records library + GPU versions for reproducibility
   modelcard.py            builds (and optionally uploads) the Hub model card
   hub.py                  download the last checkpoint from the Hub for resuming
@@ -271,8 +309,8 @@ Experiments are reproduced by version-controlling the config, not by editing cod
 
 ### Reproducibility record
 `make env` writes `results/environment.txt` with the Python, library and GPU versions of the
-run. The source was also checked against transformers 5.26 and trl 1.19; the recorded file is
-the authoritative list for the reported numbers.
+run. The recorded file (transformers 5.24.0, trl 1.19.0, peft 0.22.0) is the authoritative list of
+versions used for the reported numbers.
 
 ### Model card, license and CI
 - `make modelcard` generates a model card (base model, dataset, metrics, usage snippet) and
@@ -286,8 +324,8 @@ the authoritative list for the reported numbers.
 ### Tests
 `make test` covers the data split (sizes, disjointness, determinism), de-duplication,
 prompt formatting, SQL extraction from messy model output, config validation, every metric
-(including wrong, invalid and unscorable queries), and the report builder. GPU code
-(`train.py`, `evaluate.py`, `modeling.py`) is exercised by running the pipeline, not unit tests.
+(including wrong, invalid and unscorable queries), the report builder and the significance test.
+GPU code (`train.py`, `evaluate.py`, `modeling.py`) is exercised by running the pipeline, not unit tests.
 
 ---
 

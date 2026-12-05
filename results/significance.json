@@ -1,0 +1,11 @@
+{
+  "n_examples": 200,
+  "base_correct": 121,
+  "finetuned_correct": 173,
+  "fixed_by_finetuning": 54,
+  "broken_by_finetuning": 2,
+  "mcnemar_p_value": 4.4325654258159375e-14,
+  "accuracy_change_pts": 26.0,
+  "ci95_low_pts": 20.0,
+  "ci95_high_pts": 32.5
+}

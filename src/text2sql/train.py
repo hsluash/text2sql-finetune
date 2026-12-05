@@ -27,6 +27,7 @@ logger = logging.getLogger("text2sql.train")
 
 
 def parse_args() -> argparse.Namespace:
+    """Command-line options: config path, Hub repo id and resume flag."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--config", default="configs/train.yaml")
     parser.add_argument("--hub-model-id", default=None, help="Overrides training.hub_model_id.")
@@ -37,6 +38,7 @@ def parse_args() -> argparse.Namespace:
 
 
 def main() -> None:
+    """Fine-tune with QLoRA, back checkpoints up to the Hub and save the training log."""
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     args = parse_args()
     cfg = load_config(args.config)

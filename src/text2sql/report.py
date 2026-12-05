@@ -33,6 +33,11 @@ def quote_insensitive_exact_match(preds: list[dict]) -> float:
     return hits / len(preds)
 
 
+def _pts(diff: float) -> str:
+    """Format a change in rates as percentage points, e.g. +60.5 pts."""
+    return f"{diff * 100:+.1f} pts"
+
+
 def build_report(
     base: dict,
     finetuned: dict,
@@ -54,12 +59,12 @@ def build_report(
     ]
     for label, key in METRIC_ROWS:
         b, f = base[key], finetuned[key]
-        lines.append(f"| {label} | {b:.1%} | {f:.1%} | {f - b:+.1%} |")
+        lines.append(f"| {label} | {b:.1%} | {f:.1%} | {_pts(f - b)} |")
         if key == "exact_match":
             bq = quote_insensitive_exact_match(base_preds)
             fq = quote_insensitive_exact_match(ft_preds)
             lines.append(
-                f"| Exact match, ignoring quote style | {bq:.1%} | {fq:.1%} | {fq - bq:+.1%} |"
+                f"| Exact match, ignoring quote style | {bq:.1%} | {fq:.1%} | {_pts(fq - bq)} |"
             )
 
     if "schema_overlap_with_train" in base:
