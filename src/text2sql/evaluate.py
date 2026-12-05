@@ -62,6 +62,7 @@ def main() -> None:
     args = parse_args()
     cfg = load_config(args.config)
 
+    import torch
     from peft import PeftModel
 
     from text2sql.modeling import load_base_model, load_tokenizer
@@ -69,7 +70,9 @@ def main() -> None:
     splits = prepare_splits(cfg.data)
     test_rows = splits.test
     tokenizer = load_tokenizer(cfg.model.base_model_id, padding_side="left")
-    model = load_base_model(cfg.model.base_model_id)
+    # Same compute dtype as training, so base and fine-tuned run like-for-like.
+    compute_dtype = torch.bfloat16 if cfg.training.bf16 else torch.float16
+    model = load_base_model(cfg.model.base_model_id, compute_dtype)
     if args.adapter:
         model = PeftModel.from_pretrained(model, args.adapter)
     model.eval()

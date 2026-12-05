@@ -56,6 +56,9 @@ def test_prompt_completion_format():
         ("  SELECT a FROM t;  ", "SELECT a FROM t"),
         ("SELECT a FROM t WHERE b = 'x;y'; trailing", "SELECT a FROM t WHERE b = 'x;y'"),
         ("SELECT a FROM t WHERE b = 'it''s'; more", "SELECT a FROM t WHERE b = 'it''s'"),
+        ("SELECT a FROM t WHERE b = 'x;y'; extra", "SELECT a FROM t WHERE b = 'x;y'"),
+        ('SELECT a FROM t WHERE b = "x;y"', 'SELECT a FROM t WHERE b = "x;y"'),
+        ("```sqlite\nSELECT a FROM t\n```", "SELECT a FROM t"),
     ],
 )
 def test_extract_sql(raw, expected):

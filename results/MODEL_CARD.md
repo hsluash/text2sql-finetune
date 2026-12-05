@@ -25,10 +25,10 @@ WikiSQL and Spider).
 
 | Metric | Base model | This adapter |
 |---|---|---|
-| Exact match (normalised SQL) | 18.0% | 77.0% |
+| Exact match (normalised SQL) | 15.0% | 75.5% |
 | Valid SQL rate | 97.5% | 99.0% |
-| Execution accuracy | 89.8% | 94.4% |
-| Execution accuracy (non-empty gold results) | 82.0% | 91.8% |
+| Execution accuracy | 61.7% | 88.3% |
+| Execution accuracy (non-empty gold results) | 57.1% | 87.6% |
 
 Execution accuracy runs the gold and predicted queries on an in-memory SQLite database built
 from the schema and filled with synthetic rows (the dataset has no table data), so it is an
