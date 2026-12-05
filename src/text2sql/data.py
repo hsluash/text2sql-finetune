@@ -54,6 +54,18 @@ def split_rows(rows: list[dict], cfg: DataConfig) -> Splits:
     return Splits(train=train, val=val, test=test)
 
 
+def schema_overlap(train: list[dict], test: list[dict]) -> float:
+    """Fraction of test examples whose table schema also appears in the training split.
+
+    The split is random, and the dataset reuses tables across questions, so this
+    number is reported with the results to be upfront about how "new" the test data is.
+    """
+    if not test:
+        return 0.0
+    train_schemas = {row["context"] for row in train}
+    return round(sum(row["context"] in train_schemas for row in test) / len(test), 4)
+
+
 def to_prompt_completion(row: dict) -> dict:
     """Conversational prompt/completion format understood by TRL's SFTTrainer.
 

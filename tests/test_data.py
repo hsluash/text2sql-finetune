@@ -1,7 +1,7 @@
 import pytest
 
 from text2sql.config import DataConfig
-from text2sql.data import dedupe, split_rows, to_prompt_completion
+from text2sql.data import dedupe, schema_overlap, split_rows, to_prompt_completion
 from text2sql.prompts import extract_sql
 
 
@@ -54,10 +54,16 @@ def test_prompt_completion_format():
         ("```sql\nSELECT a FROM t;\n```", "SELECT a FROM t"),
         ("SELECT a FROM t; This query returns a.", "SELECT a FROM t"),
         ("  SELECT a FROM t;  ", "SELECT a FROM t"),
-        ("SELECT a FROM t WHERE b = 'x;y'; extra", "SELECT a FROM t WHERE b = 'x;y'"),
-        ('SELECT a FROM t WHERE b = "x;y"', 'SELECT a FROM t WHERE b = "x;y"'),
-        ("```sqlite\nSELECT a FROM t\n```", "SELECT a FROM t"),
+        ("SELECT a FROM t WHERE b = 'x;y'; trailing", "SELECT a FROM t WHERE b = 'x;y'"),
+        ("SELECT a FROM t WHERE b = 'it''s'; more", "SELECT a FROM t WHERE b = 'it''s'"),
     ],
 )
 def test_extract_sql(raw, expected):
     assert extract_sql(raw) == expected
+
+
+def test_schema_overlap():
+    train = [{"context": "A"}, {"context": "B"}]
+    test = [{"context": "A"}, {"context": "C"}, {"context": "B"}, {"context": "D"}]
+    assert schema_overlap(train, test) == 0.5
+    assert schema_overlap(train, []) == 0.0

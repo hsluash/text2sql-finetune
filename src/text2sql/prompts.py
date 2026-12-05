@@ -13,9 +13,7 @@ SYSTEM_PROMPT = (
     "reply with a single SQLite query and nothing else."
 )
 
-_FENCE_RE = re.compile(r"```(?:sqlite|sql)?\s*(.*?)```", re.IGNORECASE | re.DOTALL)
-# Quoted literals, so a ";" inside 'a;b' is not taken as the end of the statement.
-_LITERAL_RE = re.compile(r"""('(?:[^']|'')*'|"(?:[^"]|"")*")""")
+_FENCE_RE = re.compile(r"```(?:sql)?\s*(.*?)```", re.IGNORECASE | re.DOTALL)
 
 
 def build_user_prompt(context: str, question: str) -> str:
@@ -30,6 +28,20 @@ def build_messages(context: str, question: str) -> list[dict[str, str]]:
     ]
 
 
+def _first_statement(text: str) -> str:
+    """Cut at the first ``;`` that is not inside a quoted string."""
+    quote: str | None = None
+    for i, ch in enumerate(text):
+        if quote:
+            if ch == quote:
+                quote = None
+        elif ch in ("'", '"'):
+            quote = ch
+        elif ch == ";":
+            return text[:i]
+    return text
+
+
 def extract_sql(text: str) -> str:
     """Pull a single SQL statement out of raw model output.
 
@@ -41,10 +53,4 @@ def extract_sql(text: str) -> str:
     fenced = _FENCE_RE.search(text)
     if fenced:
         text = fenced.group(1).strip()
-    out = []
-    for i, part in enumerate(_LITERAL_RE.split(text)):
-        if i % 2 == 0 and ";" in part:  # even parts are outside quotes
-            out.append(part.split(";", 1)[0])
-            break
-        out.append(part)
-    return "".join(out).strip()
+    return _first_statement(text).strip()

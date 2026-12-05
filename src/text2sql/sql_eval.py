@@ -5,8 +5,6 @@ against empty tables would make every query "match". To get a meaningful signal
 we build an in-memory SQLite database from the schema and fill it with small,
 deterministic synthetic rows. The values mentioned in the *gold* query are mixed
 into those rows, so filters such as ``WHERE name = 'Alice'`` select real rows.
-The dataset quotes text both ways ('Alice' and "Alice"; SQLite reads a
-double-quoted word that is not a column name as text), so both are handled.
 The gold and the predicted query then run on the same database and their result
 sets are compared.
 
@@ -23,15 +21,14 @@ from dataclasses import dataclass
 N_ROWS = 25
 QUERY_TIMEOUT_SECONDS = 2.0
 
-# A single- or double-quoted literal; a doubled quote inside is an escaped quote.
-_LITERAL_RE = re.compile(r"""('(?:[^']|'')*'|"(?:[^"]|"")*")""")
+_LITERAL_RE = re.compile(r"('(?:[^']|'')*')")
 _NUMBER_RE = re.compile(r"(?<![\w.])-?\d+(?:\.\d+)?(?![\w.])")
 _NUMERIC_TYPE_HINTS = ("INT", "NUM", "REAL", "FLOA", "DOUB", "DEC")
 
 
 # ---------------------------------------------------------------- normalisation
 def normalize_sql(sql: str) -> str:
-    """Lower-case and collapse whitespace outside of quoted literals."""
+    """Lower-case and collapse whitespace outside of string literals."""
     parts = _LITERAL_RE.split(sql.strip().rstrip(";").strip())
     out = []
     for i, part in enumerate(parts):
@@ -42,17 +39,28 @@ def normalize_sql(sql: str) -> str:
 # ----------------------------------------------------------- literal harvesting
 def harvest_literals(sql: str) -> tuple[list[str], list[int | float]]:
     """Return (string literals, numeric literals) that appear in a query."""
-    strings = [m[1:-1].replace(m[0] * 2, m[0]) for m in _LITERAL_RE.findall(sql)]
+    strings = [m[1:-1].replace("''", "'") for m in _LITERAL_RE.findall(sql) if m.startswith("'")]
     without_strings = _LITERAL_RE.sub(" ", sql)
-    candidates = _NUMBER_RE.findall(without_strings)
-    # Quoted numbers such as "1990" also go into numeric columns: SQLite compares
-    # them as numbers there, so the filter still selects rows.
-    candidates += [s for s in strings if _NUMBER_RE.fullmatch(s)]
-    numbers: list[int | float] = [float(n) if "." in n else int(n) for n in candidates]
+    numbers: list[int | float] = [
+        float(n) if "." in n else int(n) for n in _NUMBER_RE.findall(without_strings)
+    ]
     return list(dict.fromkeys(strings)), list(dict.fromkeys(numbers))
 
 
 # ------------------------------------------------------------- database building
+def build_numeric_pool(numbers: list[int | float]) -> list[int | float]:
+    """Numeric values to insert: each query literal plus its neighbours (n-1, n+1).
+
+    Neighbours matter: without them ``age > 56`` and ``age > 57`` select exactly the
+    same synthetic rows and a wrong threshold would be scored as correct.
+    """
+    pool: list[int | float] = []
+    for n in numbers:
+        pool.extend([n, n - 1, n + 1])
+    pool.extend([0, 1, 2, 3, 4, 5, 10, 100])
+    return list(dict.fromkeys(pool))
+
+
 def _is_numeric(column_type: str) -> bool:
     upper = (column_type or "").upper()
     return any(hint in upper for hint in _NUMERIC_TYPE_HINTS)
@@ -68,7 +76,7 @@ def build_database(context: str, gold_sql: str) -> sqlite3.Connection:
         conn.executescript(context)
         strings, numbers = harvest_literals(gold_sql)
         text_pool = strings + [f"value_{k}" for k in range(5)]
-        numeric_pool = numbers + [0, 1, 2, 3, 4, 5, 10, 100]
+        numeric_pool = build_numeric_pool(numbers)
 
         tables = [
             r[0]
@@ -79,13 +87,14 @@ def build_database(context: str, gold_sql: str) -> sqlite3.Connection:
         for table in tables:
             columns = conn.execute(f'PRAGMA table_info("{table}")').fetchall()
             placeholders = ",".join("?" * len(columns))
-            for i in range(N_ROWS):
+            # Enough rows that every pool value (e.g. every gold literal) appears per column.
+            n_rows = max(N_ROWS, max(len(text_pool), len(numeric_pool)) + len(columns))
+            for i in range(n_rows):
                 values = []
                 for j, column in enumerate(columns):
                     pool = numeric_pool if _is_numeric(column[2]) else text_pool
-                    # Offsetting by column index varies the rows. Every pool value (including
-                    # the gold literals) appears in every column while the pool has at most
-                    # N_ROWS values.
+                    # Offsetting by column index varies rows while guaranteeing every pool
+                    # value (including the gold literals) appears in every column.
                     values.append(pool[(i + j) % len(pool)])
                 # OR IGNORE: skip rows violating PRIMARY KEY / UNIQUE constraints.
                 conn.execute(f'INSERT OR IGNORE INTO "{table}" VALUES ({placeholders})', values)
