@@ -1,0 +1,12 @@
+{
+  "n_examples": 200,
+  "n_scorable": 196,
+  "n_scorable_nonempty_gold": 170,
+  "exact_match": 0.15,
+  "valid_sql_rate": 0.9745,
+  "execution_accuracy": 0.6173,
+  "execution_accuracy_nonempty_gold": 0.5706,
+  "tag": "base",
+  "base_model": "Qwen/Qwen2.5-1.5B-Instruct",
+  "adapter": null
+}
