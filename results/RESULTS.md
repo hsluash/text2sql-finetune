@@ -5,11 +5,11 @@ Held-out test examples: 200 (scorable: 196, with non-empty gold result: 170)
 
 | Metric | Base | Fine-tuned | Change |
 |---|---|---|---|
-| Exact match (normalised SQL) | 15.0% | 75.5% | +60.5% |
-| Exact match, ignoring quote style | 45.0% | 76.0% | +31.0% |
-| Valid SQL rate (runs on schema) | 97.5% | 99.0% | +1.5% |
-| Execution accuracy | 61.7% | 88.3% | +26.5% |
-| Execution accuracy (non-empty gold results) | 57.1% | 87.6% | +30.6% |
+| Exact match (normalised SQL) | 15.0% | 75.5% | +60.5 pts |
+| Exact match, ignoring quote style | 45.0% | 76.0% | +31.0 pts |
+| Valid SQL rate (runs on schema) | 97.5% | 99.0% | +1.5 pts |
+| Execution accuracy | 61.7% | 88.3% | +26.5 pts |
+| Execution accuracy (non-empty gold results) | 57.1% | 87.6% | +30.6 pts |
 
 Share of test examples whose table schema also appears in the training split: 1.0% (random split; see README limitations).
 

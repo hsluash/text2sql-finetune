@@ -20,7 +20,7 @@ def _pred(match):
 def test_report_contains_table_and_fixed_examples():
     ft = {**METRICS, "adapter": "user/repo", "execution_accuracy": 0.8}
     out = build_report(METRICS, ft, [_pred(False)], [_pred(True)])
-    assert "| Execution accuracy | 20.0% | 80.0% | +60.0% |" in out
+    assert "| Execution accuracy | 20.0% | 80.0% | +60.0 pts |" in out
     assert "Examples fixed by fine-tuning" in out
 
 
@@ -56,4 +56,4 @@ def test_report_has_quote_insensitive_row():
         }
     ]
     out = build_report(METRICS, {**METRICS}, base_p, ft_p)
-    assert "| Exact match, ignoring quote style | 100.0% | 100.0% | +0.0% |" in out
+    assert "| Exact match, ignoring quote style | 100.0% | 100.0% | +0.0 pts |" in out
