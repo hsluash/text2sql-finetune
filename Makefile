@@ -1,6 +1,6 @@
 CONFIG ?= configs/train.yaml
 
-.PHONY: rescore install install-dev lint format test baseline train finetuned report plot env modelcard
+.PHONY: significance rescore install install-dev lint format test baseline train finetuned report plot env modelcard
 
 install:            ## Runtime + training dependencies (use on Colab / GPU machine)
 	pip install -e ".[train]"
@@ -33,8 +33,11 @@ rescore:            ## Re-score saved predictions with the current scorer (no GP
 report:             ## Build results/RESULTS.md from the two metric files
 	python -m text2sql.report
 
-plot:               ## Loss curves PNG from results/training_log.json
+plot:               ## Loss curves + base-vs-finetuned chart (PNGs in results/)
 	python -m text2sql.plot
+
+significance:       ## Paired significance test of the base -> fine-tuned gain (no GPU)
+	python -m text2sql.significance
 
 env:                ## Record library / GPU versions to results/environment.txt
 	python -m text2sql.envinfo
