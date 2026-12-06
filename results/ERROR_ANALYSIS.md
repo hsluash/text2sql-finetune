@@ -17,6 +17,24 @@ Style is inferred from the table names (WikiSQL auto-names its tables), so it is
 
 Exact match over all 200 examples: 75.5%. Exact match over the scorable examples only: 76.0%.
 
+## How each model's mistakes break down
+
+Examples whose execution result differs from gold, by heuristic category.
+
+| Category | Base (zero-shot) | Base (few-shot) | Fine-tuned |
+|---|---|---|---|
+| Text literal differs only in letter case | 34 | 35 | 3 |
+| Aggregation differs (COUNT/SUM/AVG/MIN/MAX added, dropped or swapped) | 8 | 10 | 9 |
+| Literal value differs (text or number) | 9 | 13 | 5 |
+| Comparison operator differs | 1 | 1 | 3 |
+| Multi-table query differs (aliases, join order or grouping) | 1 | 1 | 1 |
+| Prediction is not valid SQL | 5 | 5 | 2 |
+| Other structural difference | 17 | 19 | 0 |
+| Gold query cannot run on SQLite | 4 | 4 | 4 |
+| **Total** | **79** | **88** | **27** |
+
+Letter-case mistakes are text values written with different capitalisation than the gold (for example `"new york 4"` instead of `"New York 4"`). SQLite compares text case-sensitively, so on real data these queries would return nothing.
+
 ## What the fine-tuned model still gets wrong
 
 27 of 200 examples do not match the gold result. Categories are rule-based heuristics; each example is the first one in its group.

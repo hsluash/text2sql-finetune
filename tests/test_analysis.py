@@ -88,3 +88,12 @@ def test_categorize_skips_matches_and_report_renders():
     assert "Where the gain comes from" in report
     assert "Gold queries that cannot run" in report
     assert "What the fine-tuned model still gets wrong" in report
+
+
+def test_report_has_failure_breakdown_table_with_optional_fewshot_column():
+    bad = _rec("SELECT name FROM table_name_12 WHERE crowd > 5", "SELECT name FROM table_name_12")
+    two = build_analysis_report([bad], [bad])
+    assert "How each model's mistakes break down" in two
+    assert "| Category | Base (zero-shot) | Fine-tuned |" in two
+    three = build_analysis_report([bad], [bad], [bad])
+    assert "| Category | Base (zero-shot) | Base (few-shot) | Fine-tuned |" in three
