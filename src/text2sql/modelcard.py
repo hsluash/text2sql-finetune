@@ -11,6 +11,9 @@ import argparse
 import json
 from pathlib import Path
 
+from text2sql.analysis import STYLE_MULTI, breakdown
+from text2sql.report import quote_insensitive_exact_match
+
 METRIC_ROWS = (
     ("Exact match (normalised SQL)", "exact_match"),
     ("Valid SQL rate", "valid_sql_rate"),
@@ -26,10 +29,51 @@ def build_model_card(
     base: dict,
     finetuned: dict,
     training: dict | None = None,
+    base_preds: list[dict] | None = None,
+    ft_preds: list[dict] | None = None,
+    significance: dict | None = None,
 ) -> str:
-    rows = "\n".join(
-        f"| {label} | {base[key]:.1%} | {finetuned[key]:.1%} |" for label, key in METRIC_ROWS
+    table_rows = []
+    for label, key in METRIC_ROWS:
+        table_rows.append(f"| {label} | {base[key]:.1%} | {finetuned[key]:.1%} |")
+        if key == "exact_match" and base_preds and ft_preds:
+            bq = quote_insensitive_exact_match(base_preds)
+            fq = quote_insensitive_exact_match(ft_preds)
+            table_rows.append(f"| Exact match, ignoring quote style | {bq:.1%} | {fq:.1%} |")
+    rows = "\n".join(table_rows)
+
+    paired = ""
+    if significance:
+        paired = (
+            f"\nPaired comparison on the same {significance['n_examples']} questions: "
+            f"{significance['fixed_by_finetuning']} queries fixed, "
+            f"{significance['broken_by_finetuning']} broken; execution accuracy "
+            f"{significance['accuracy_change_pts']:+.1f} points "
+            f"(95% bootstrap CI {significance['ci95_low_pts']:+.1f} to "
+            f"{significance['ci95_high_pts']:+.1f}). Unscorable queries count as misses here.\n"
+        )
+
+    overlap = base.get("schema_overlap_with_train")
+    overlap_line = (
+        f"- Only {overlap:.1%} of test examples share a table schema with the training split, "
+        "but the split is random, so questions about similar tables are still alike. A split "
+        "grouped by source dataset or schema would be a stricter test."
+        if overlap is not None
+        else "- The split is random, so test questions can resemble training questions."
     )
+    composition_line = (
+        "- The test set is almost entirely single-table WikiSQL-style questions, so the results "
+        "say little about multi-table schemas."
+    )
+    if ft_preds and base_preds:
+        multi = next(r for r in breakdown(base_preds, ft_preds) if r["style"] == STYLE_MULTI)
+        if multi["n"]:
+            composition_line = (
+                f"- Only {multi['n']} of {len(ft_preds)} test examples are multi-table "
+                f"(Spider-style); on those the adapter got {multi['finetuned_correct']} right "
+                f"against {multi['base_correct']} for the base model, so the gain is shown for "
+                "single-table questions only."
+            )
     runtime = ""
     if training and training.get("train_runtime_minutes") is not None:
         runtime = f"\nTraining took about {training['train_runtime_minutes']} minutes.\n"
@@ -61,7 +105,7 @@ WikiSQL and Spider).
 | Metric | Base model | This adapter |
 |---|---|---|
 {rows}
-
+{paired}
 Execution accuracy runs the gold and predicted queries on an in-memory SQLite database built
 from the schema and filled with synthetic rows (the dataset has no table data), so it is an
 approximation of execution on real data.
@@ -96,13 +140,20 @@ print(tokenizer.decode(output[0][inputs["input_ids"].shape[1]:], skip_special_to
 - Trained for single-database, simple-to-moderate queries (SQLite dialect); not evaluated on
   other dialects or very large schemas.
 - Single training run with a fixed seed, evaluated on a small test set.
-- Part of the test schemas also appear in training data (the split is random), so scores
-  may be optimistic for unseen schemas.
+{composition_line}
+{overlap_line}
+- Execution accuracy uses synthetic rows, and a few dataset gold queries cannot run on SQLite
+  at all; see `results/ERROR_ANALYSIS.md` in the code repository.
 """
 
 
 def _read(path: Path) -> dict:
     return json.loads(path.read_text(encoding="utf-8"))
+
+
+def _read_jsonl(path: Path) -> list[dict]:
+    with open(path, encoding="utf-8") as f:
+        return [json.loads(line) for line in f if line.strip()]
 
 
 def main() -> None:
@@ -127,6 +178,9 @@ def main() -> None:
         _read(d / "base_metrics.json"),
         _read(d / "finetuned_metrics.json"),
         training,
+        base_preds=_read_jsonl(d / "base_predictions.jsonl"),
+        ft_preds=_read_jsonl(d / "finetuned_predictions.jsonl"),
+        significance=_read(d / "significance.json") if (d / "significance.json").exists() else None,
     )
     out = d / "MODEL_CARD.md"
     out.write_text(card, encoding="utf-8")
