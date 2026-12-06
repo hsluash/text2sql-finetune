@@ -26,6 +26,16 @@ Execution matches by schema style (unscorable examples count as misses).
 
 The test set is dominated by single-table questions, and the multi-table subset is too small to show whether the gain carries over. See `ERROR_ANALYSIS.md`.
 
+## Stronger baseline: base model with 3 worked examples in the prompt
+
+| Metric | Base (zero-shot) | Base (3-shot) | Fine-tuned |
+|---|---|---|---|
+| Exact match (normalised SQL) | 15.0% | 41.0% | 75.5% |
+| Exact match, ignoring quote style | 45.0% | 43.0% | 76.0% |
+| Valid SQL rate (runs on schema) | 97.5% | 97.5% | 99.0% |
+| Execution accuracy | 61.7% | 57.1% | 88.3% |
+| Execution accuracy (non-empty gold results) | 57.1% | 51.8% | 87.6% |
+
 ## Training summary
 
 - Runtime: 28.7 minutes
