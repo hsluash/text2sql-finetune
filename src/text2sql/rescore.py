@@ -16,6 +16,7 @@ from pathlib import Path
 from text2sql.sql_eval import aggregate, score_example
 
 TAGS = ("base", "finetuned")
+OPTIONAL_TAGS = ("fewshot",)  # only re-scored if the file exists
 
 
 def rescore_records(records: list[dict]) -> tuple[list[dict], dict]:
@@ -49,8 +50,10 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--results-dir", default="results")
     args = parser.parse_args()
-    for tag in TAGS:
-        merged = rescore_tag(Path(args.results_dir), tag)
+    results_dir = Path(args.results_dir)
+    optional = [t for t in OPTIONAL_TAGS if (results_dir / f"{t}_metrics.json").exists()]
+    for tag in (*TAGS, *optional):
+        merged = rescore_tag(results_dir, tag)
         print(
             f"{tag}: exact={merged['exact_match']:.1%} "
             f"exec={merged['execution_accuracy']:.1%} "
