@@ -52,6 +52,23 @@ Both models answer the same 200 test questions, so they can be compared pair by 
 Here every test example counts and an unscorable query is a miss, so these accuracies (60.5% to
 86.5%) are slightly lower than the headline numbers, which exclude the 4 unscorable examples.
 
+### Does prompting alone close the gap?
+A fair objection is that the zero-shot baseline is weak. The base model was also evaluated with
+3 worked examples in the prompt (`make fewshot K=3`; the examples are the first 3 training rows,
+not chosen per question), on the same 200 test questions:
+
+| Metric | Base (zero-shot) | Base (3-shot) | Fine-tuned |
+|---|---|---|---|
+| Exact match (normalised SQL) | 15.0% | 41.0% | 75.5% |
+| Exact match, ignoring quote style | 45.0% | 43.0% | 76.0% |
+| Execution accuracy | 61.7% | 57.1% | 88.3% |
+
+Three examples teach the dataset's quote style (exact match rises from 15.0% to 41.0%) but do not
+improve execution accuracy, which stays close to zero-shot (57.1% vs 61.7%) and about 31 points
+below the fine-tuned model. This says that three fixed examples do not close the gap; it does not
+show that no prompt could. Retrieving examples that match each question, or using more of them,
+was not tried.
+
 ### How to read these results
 - **Execution accuracy is the most meaningful number:** 61.7% to 88.3% on 196 scorable test
   queries (4 of the 200 gold queries cannot be run on their synthetic schema and are excluded).
@@ -62,6 +79,13 @@ Here every test example counts and an unscorable query is a miss, so these accur
   formatting convention, and the remaining roughly 31 points are queries that became correct.
 - **The base model rarely wrote broken SQL** (97.5% valid). The improvement is mainly in writing
   the *right* query: correct columns, conditions and aggregation, in the dataset's style.
+- **Much of the base model's error is letter case.** 34 of its 79 execution misses are text
+  values with different capitalisation than the gold (`"new york 4"` instead of `"New York 4"`),
+  against 3 of 27 for the fine-tuned model. SQLite compares text case-sensitively, so these would
+  return nothing on real data. In effect the fine-tune learned three things: the dataset's quote
+  style, to copy values from the question with their exact casing, and to write the minimal query
+  without extras such as `DISTINCT` or `LIMIT`. `results/ERROR_ANALYSIS.md` has the per-model
+  breakdown (`make analysis`).
 - **The gain is shown on single-table questions.** 186 of the 200 test examples are WikiSQL-style
   single-table questions, where the model fixed 52 more queries than the base (111 to 163 correct).
   The remaining 14 are Spider-style multi-table questions, where both models got 10 right. That
@@ -173,7 +197,7 @@ src/text2sql/
   sql_eval.py             SQLite-based metrics (no ML deps, fully unit-tested)
   report.py               base vs fine-tuned Markdown report
   significance.py         paired significance test of the gain (McNemar + bootstrap CI)
-  analysis.py             schema-style breakdown, unrunnable gold queries, failure categories
+  analysis.py             schema-style breakdown, unrunnable gold queries, failure categories per model
   rescore.py              re-scores saved predictions with the current scorer (no GPU)
   tracking.py             saves the training log (loss curve data) as JSON and summarises it
   plot.py                 loss / learning-rate curves and the base-vs-fine-tuned bar chart
@@ -275,12 +299,13 @@ is best read together with exact match and the non-empty-gold variant.
 Queries run read-only (`PRAGMA query_only`), only `SELECT`/`WITH` statements are executed,
 and each has a 2-second timeout.
 
-### Few-shot baseline (optional)
+### Few-shot baseline
 The zero-shot base model is a weak comparison, because prompting alone can teach the
 dataset's conventions. `make fewshot K=3` evaluates the base model with K worked examples (the
-first K training rows) in the prompt, and `make report` then adds a "Stronger baseline" table next
-to the fine-tuned results. It needs a GPU run, so it is not part of the committed numbers until
-someone runs it; the notebook has an optional cell (5b) for it.
+first K training rows) in the prompt, and `make report` adds a "Stronger baseline" table next to
+the fine-tuned results. The committed run uses K=3 (see the results above); the notebook cell 5b
+reproduces it. Examples are fixed rather than retrieved per question, which is a deliberately
+simple choice and a limit on how strong this baseline is.
 
 ### Base and fine-tuned models are both evaluated in 4-bit
 This is the same numerical setup used during training, so the comparison is like-for-like.
@@ -361,9 +386,8 @@ GPU code (`train.py`, `evaluate.py`, `modeling.py`) is exercised by running the 
 - Execution accuracy uses synthetic rows (see above), so it approximates execution on real data.
 - The dataset targets simple-to-moderate single-database queries (WikiSQL and Spider derived);
   the model is not evaluated on very large schemas or on other SQL dialects.
-- **Not done:** hyperparameter search or ablations (LoRA rank, LoRA vs QLoRA), multiple seeds, a
-  few-shot baseline result (the code and notebook cell exist, the run does not), and a test split
-  grouped by schema.
+- **Not done:** hyperparameter search or ablations (LoRA rank, LoRA vs QLoRA), multiple seeds,
+  a stronger few-shot baseline (retrieved or more examples), and a test split grouped by schema.
 - Single training run with a fixed seed. Differences of about one point should not be
   over-interpreted on a 200-example test set.
 - Library APIs (notably `trl` and `transformers`) change between releases; for example
