@@ -135,7 +135,26 @@ def categorize_failures(preds: list[dict]) -> dict[str, list[dict]]:
     return groups
 
 
-def build_analysis_report(base_preds: list[dict], ft_preds: list[dict]) -> str:
+CATEGORY_ORDER = (
+    CAT_CASING,
+    CAT_AGG,
+    CAT_LITERAL,
+    CAT_OPERATOR,
+    CAT_JOIN,
+    CAT_INVALID,
+    CAT_OTHER,
+    CAT_UNSCORABLE,
+)
+
+
+def failure_counts(preds: list[dict]) -> Counter:
+    """How many examples fall in each failure category (matches are not counted)."""
+    return Counter(classify_failure(r) for r in preds if not r["exec_match"])
+
+
+def build_analysis_report(
+    base_preds: list[dict], ft_preds: list[dict], fewshot_preds: list[dict] | None = None
+) -> str:
     """Markdown report: schema-style breakdown, gold-label noise and failure categories."""
     lines = ["# Error analysis (fine-tuned model)", ""]
 
@@ -172,6 +191,30 @@ def build_analysis_report(base_preds: list[dict], ft_preds: list[dict]) -> str:
         "",
         f"Exact match over all {len(ft_preds)} examples: {summary['exact_match_all']:.1%}. "
         f"Exact match over the scorable examples only: {summary['exact_match_scorable']:.1%}.",
+        "",
+    ]
+
+    models = [("Base (zero-shot)", base_preds)]
+    if fewshot_preds:
+        models.append(("Base (few-shot)", fewshot_preds))
+    models.append(("Fine-tuned", ft_preds))
+    counted = [(name, failure_counts(preds)) for name, preds in models]
+    lines += [
+        "## How each model's mistakes break down",
+        "",
+        "Examples whose execution result differs from gold, by heuristic category.",
+        "",
+        "| Category | " + " | ".join(name for name, _ in counted) + " |",
+        "|---|" + "---|" * len(counted),
+    ]
+    for category in CATEGORY_ORDER:
+        lines.append(f"| {category} | " + " | ".join(str(c[category]) for _, c in counted) + " |")
+    lines.append("| **Total** | " + " | ".join(f"**{sum(c.values())}**" for _, c in counted) + " |")
+    lines += [
+        "",
+        "Letter-case mistakes are text values written with different capitalisation than the "
+        'gold (for example `"new york 4"` instead of `"New York 4"`). SQLite compares text '
+        "case-sensitively, so on real data these queries would return nothing.",
         "",
     ]
 
@@ -218,8 +261,11 @@ def main() -> None:
     parser.add_argument("--results-dir", default="results")
     args = parser.parse_args()
     d = Path(args.results_dir)
+    fewshot_path = d / "fewshot_predictions.jsonl"
     report = build_analysis_report(
-        _read_jsonl(d / "base_predictions.jsonl"), _read_jsonl(d / "finetuned_predictions.jsonl")
+        _read_jsonl(d / "base_predictions.jsonl"),
+        _read_jsonl(d / "finetuned_predictions.jsonl"),
+        _read_jsonl(fewshot_path) if fewshot_path.exists() else None,
     )
     (d / "ERROR_ANALYSIS.md").write_text(report, encoding="utf-8")
     print(report)
