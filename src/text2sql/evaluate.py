@@ -3,6 +3,7 @@
 Usage:
     python -m text2sql.evaluate --tag base
     python -m text2sql.evaluate --tag finetuned --adapter user/repo
+    python -m text2sql.evaluate --tag fewshot --few-shot 3      # stronger baseline, no training
 """
 
 from __future__ import annotations
@@ -26,10 +27,24 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--config", default="configs/train.yaml")
     parser.add_argument("--tag", required=True, help="Label for the output files, e.g. base.")
     parser.add_argument("--adapter", default=None, help="LoRA adapter: Hub id or local path.")
+    parser.add_argument(
+        "--few-shot",
+        type=int,
+        default=0,
+        metavar="K",
+        help="Prepend K worked examples (the first K training rows) to every prompt.",
+    )
     return parser.parse_args()
 
 
-def generate(model, tokenizer, rows: list[dict], batch_size: int, max_new_tokens: int) -> list[str]:
+def generate(
+    model,
+    tokenizer,
+    rows: list[dict],
+    batch_size: int,
+    max_new_tokens: int,
+    examples: list[dict] | None = None,
+) -> list[str]:
     """Greedy-decode one SQL query per row (greedy = deterministic, reproducible)."""
     import torch
 
@@ -38,7 +53,7 @@ def generate(model, tokenizer, rows: list[dict], batch_size: int, max_new_tokens
         batch = rows[start : start + batch_size]
         prompts = [
             tokenizer.apply_chat_template(
-                build_messages(r["context"], r["question"]),
+                build_messages(r["context"], r["question"], examples),
                 tokenize=False,
                 add_generation_prompt=True,
             )
@@ -81,8 +96,15 @@ def main() -> None:
         model = PeftModel.from_pretrained(model, args.adapter)
     model.eval()
 
+    # Few-shot demonstrations come from the training split, never from the test set.
+    examples = splits.train[: args.few_shot] if args.few_shot else None
     raw_outputs = generate(
-        model, tokenizer, test_rows, cfg.evaluation.batch_size, cfg.evaluation.max_new_tokens
+        model,
+        tokenizer,
+        test_rows,
+        cfg.evaluation.batch_size,
+        cfg.evaluation.max_new_tokens,
+        examples,
     )
 
     scores, records = [], []
@@ -107,6 +129,7 @@ def main() -> None:
             "tag": args.tag,
             "base_model": cfg.model.base_model_id,
             "adapter": args.adapter,
+            "few_shot_k": args.few_shot,
             "schema_overlap_with_train": schema_overlap(splits.train, splits.test),
         }
     )

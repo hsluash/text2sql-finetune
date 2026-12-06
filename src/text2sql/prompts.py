@@ -22,12 +22,23 @@ def build_user_prompt(context: str, question: str) -> str:
     return f"Schema:\n{context}\n\nQuestion: {question}"
 
 
-def build_messages(context: str, question: str) -> list[dict[str, str]]:
-    """Chat messages (system + user) for one example."""
-    return [
-        {"role": "system", "content": SYSTEM_PROMPT},
-        {"role": "user", "content": build_user_prompt(context, question)},
-    ]
+def build_messages(
+    context: str, question: str, examples: list[dict] | None = None
+) -> list[dict[str, str]]:
+    """Chat messages (system + user) for one example.
+
+    ``examples`` are optional few-shot demonstrations (rows with ``context``, ``question`` and
+    ``answer``). Each becomes a user turn followed by the assistant's SQL, before the real
+    question. Training and the zero-shot evaluations never pass any.
+    """
+    messages = [{"role": "system", "content": SYSTEM_PROMPT}]
+    for example in examples or []:
+        messages.append(
+            {"role": "user", "content": build_user_prompt(example["context"], example["question"])}
+        )
+        messages.append({"role": "assistant", "content": example["answer"]})
+    messages.append({"role": "user", "content": build_user_prompt(context, question)})
+    return messages
 
 
 def extract_sql(text: str) -> str:

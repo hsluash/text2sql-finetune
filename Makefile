@@ -1,6 +1,6 @@
 CONFIG ?= configs/train.yaml
 
-.PHONY: significance rescore install install-dev lint format test baseline train finetuned report plot env modelcard
+.PHONY: fewshot analysis significance rescore install install-dev lint format test baseline train finetuned report plot env modelcard
 
 install:            ## Runtime + training dependencies (use on Colab / GPU machine)
 	pip install -e ".[train]"
@@ -21,6 +21,9 @@ test:
 baseline:           ## Evaluate the untouched base model on the held-out test set
 	python -m text2sql.evaluate --config $(CONFIG) --tag base
 
+fewshot:            ## Stronger baseline: base model + K worked examples. Usage: make fewshot [K=3]
+	python -m text2sql.evaluate --config $(CONFIG) --tag fewshot --few-shot $(or $(K),3)
+
 train:              ## Fine-tune. Usage: make train HUB=user/repo [RESUME=1]
 	python -m text2sql.train --config $(CONFIG) $(if $(HUB),--hub-model-id $(HUB),) $(if $(RESUME),--resume,)
 
@@ -35,6 +38,9 @@ report:             ## Build results/RESULTS.md from the two metric files
 
 plot:               ## Loss curves + base-vs-finetuned chart (PNGs in results/)
 	python -m text2sql.plot
+
+analysis:           ## Schema-style breakdown + failure categories -> results/ERROR_ANALYSIS.md (no GPU)
+	python -m text2sql.analysis
 
 significance:       ## Paired significance test of the base -> fine-tuned gain (no GPU)
 	python -m text2sql.significance

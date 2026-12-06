@@ -62,6 +62,16 @@ Here every test example counts and an unscorable query is a miss, so these accur
   formatting convention, and the remaining roughly 31 points are queries that became correct.
 - **The base model rarely wrote broken SQL** (97.5% valid). The improvement is mainly in writing
   the *right* query: correct columns, conditions and aggregation, in the dataset's style.
+- **The gain is shown on single-table questions.** 186 of the 200 test examples are WikiSQL-style
+  single-table questions, where the model fixed 52 more queries than the base (111 to 163 correct).
+  The remaining 14 are Spider-style multi-table questions, where both models got 10 right. That
+  subset is too small to conclude anything, so the README does not claim the gain carries over to
+  multi-table schemas (see `results/ERROR_ANALYSIS.md`).
+- **4 of the 200 gold queries cannot run on SQLite**, and 3 of them are one dataset artefact:
+  a question about a crowd of "22,449" has the gold `crowd > 22 OFFSET 449`, because the number was
+  split at the comma. They are excluded from the execution metrics. Exact match still counts them
+  (2 are hits for the fine-tuned model, which copied the broken pattern), so exact match uses 200
+  examples and the execution rows use 196. Over the 196 scorable examples, exact match is 76.0%.
 - **Caveats:** one training run, 200 test examples (sampling noise is roughly +/-3-4 points), and
   execution runs on synthetic rows rather than the original databases. A 26-point change is well
   outside that noise; differences of a few points are not meaningful.
@@ -104,11 +114,13 @@ make install                                   # adds torch-side libs: transform
 export HF_TOKEN=hf_xxx                         # needs write access
 make env                                       # versions + GPU       -> results/environment.txt
 make baseline                                  # evaluate the base model -> results/base_*.{json,jsonl}
+make fewshot K=3                               # optional stronger baseline: base model + 3 worked examples
 make train HUB=<user>/<repo>                   # QLoRA fine-tune; add RESUME=1 to continue
 make finetuned ADAPTER=<user>/<repo>           # evaluate the adapter -> results/finetuned_*.{json,jsonl}
 make rescore                                   # re-score saved predictions after a scorer change (no GPU)
 make report                                    # results/RESULTS.md
 make significance                              # paired significance test -> results/significance.json
+make analysis                                  # schema-style breakdown + failure categories -> results/ERROR_ANALYSIS.md
 make plot                                      # results/loss_curve.png and results/results_comparison.png
 make modelcard HUB=<user>/<repo> PUSH=1        # model card -> results/MODEL_CARD.md and the Hub repo
 ```
@@ -161,6 +173,7 @@ src/text2sql/
   sql_eval.py             SQLite-based metrics (no ML deps, fully unit-tested)
   report.py               base vs fine-tuned Markdown report
   significance.py         paired significance test of the gain (McNemar + bootstrap CI)
+  analysis.py             schema-style breakdown, unrunnable gold queries, failure categories
   rescore.py              re-scores saved predictions with the current scorer (no GPU)
   tracking.py             saves the training log (loss curve data) as JSON and summarises it
   plot.py                 loss / learning-rate curves and the base-vs-fine-tuned bar chart
@@ -262,6 +275,13 @@ is best read together with exact match and the non-empty-gold variant.
 Queries run read-only (`PRAGMA query_only`), only `SELECT`/`WITH` statements are executed,
 and each has a 2-second timeout.
 
+### Few-shot baseline (optional)
+The zero-shot base model is a weak comparison, because prompting alone can teach the
+dataset's conventions. `make fewshot K=3` evaluates the base model with K worked examples (the
+first K training rows) in the prompt, and `make report` then adds a "Stronger baseline" table next
+to the fine-tuned results. It needs a GPU run, so it is not part of the committed numbers until
+someone runs it; the notebook has an optional cell (5b) for it.
+
 ### Base and fine-tuned models are both evaluated in 4-bit
 This is the same numerical setup used during training, so the comparison is like-for-like.
 
@@ -324,7 +344,8 @@ versions used for the reported numbers.
 ### Tests
 `make test` covers the data split (sizes, disjointness, determinism), de-duplication,
 prompt formatting, SQL extraction from messy model output, config validation, every metric
-(including wrong, invalid and unscorable queries), the report builder and the significance test.
+(including wrong, invalid and unscorable queries), few-shot prompt construction, the report
+builder, the error analysis and the significance test.
 GPU code (`train.py`, `evaluate.py`, `modeling.py`) is exercised by running the pipeline, not unit tests.
 
 ---
@@ -334,9 +355,15 @@ GPU code (`train.py`, `evaluate.py`, `modeling.py`) is exercised by running the 
   share a table schema with the training split (measured, see `results/RESULTS.md`), so schema
   leakage is not a concern here. Questions on the same kind of table are still similar, so a
   split grouped by source dataset would be a stricter test.
+- **The test set is about 93% single-table (WikiSQL-style).** Multi-table performance is not
+  established: only 14 Spider-style examples, with no change from the base model on them.
+  Evaluating on the Spider dev set with its real databases is the natural next step.
 - Execution accuracy uses synthetic rows (see above), so it approximates execution on real data.
 - The dataset targets simple-to-moderate single-database queries (WikiSQL and Spider derived);
   the model is not evaluated on very large schemas or on other SQL dialects.
+- **Not done:** hyperparameter search or ablations (LoRA rank, LoRA vs QLoRA), multiple seeds, a
+  few-shot baseline result (the code and notebook cell exist, the run does not), and a test split
+  grouped by schema.
 - Single training run with a fixed seed. Differences of about one point should not be
   over-interpreted on a 200-example test set.
 - Library APIs (notably `trl` and `transformers`) change between releases; for example
