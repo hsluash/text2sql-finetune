@@ -13,6 +13,19 @@ Held-out test examples: 200 (scorable: 196, with non-empty gold result: 170)
 
 Share of test examples whose table schema also appears in the training split: 1.0% (random split; see README limitations).
 
+Exact match uses all 200 examples; the execution rows use the 196 scorable ones. 4 gold queries cannot run on SQLite (broken or ambiguous labels), and 2 of them count as exact-match hits for the fine-tuned model. Exact match over the scorable examples only: 76.0%.
+
+## Where the gain comes from
+
+Execution matches by schema style (unscorable examples count as misses).
+
+| Schema style | Examples | Base correct | Fine-tuned correct |
+|---|---|---|---|
+| WikiSQL-style (single table) | 186 | 111 | 163 |
+| Spider-style (multi-table / named schemas) | 14 | 10 | 10 |
+
+The test set is dominated by single-table questions, and the multi-table subset is too small to show whether the gain carries over. See `ERROR_ANALYSIS.md`.
+
 ## Training summary
 
 - Runtime: 28.7 minutes

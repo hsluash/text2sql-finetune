@@ -6,6 +6,7 @@ import argparse
 import json
 from pathlib import Path
 
+from text2sql.analysis import breakdown, unscorable_summary
 from text2sql.sql_eval import normalize_ignoring_quote_style
 from text2sql.tracking import summarize_training
 
@@ -45,6 +46,8 @@ def build_report(
     ft_preds: list[dict],
     n_examples: int = 3,
     training: dict | None = None,
+    fewshot: dict | None = None,
+    fewshot_preds: list[dict] | None = None,
 ) -> str:
     lines = [
         "# Results: base vs fine-tuned",
@@ -73,6 +76,58 @@ def build_report(
             f"Share of test examples whose table schema also appears in the training split: "
             f"{base['schema_overlap_with_train']:.1%} (random split; see README limitations).",
         ]
+    summary = unscorable_summary(ft_preds)
+    if summary["n_unscorable"]:
+        lines += [
+            "",
+            f"Exact match uses all {base['n_examples']} examples; the execution rows use the "
+            f"{base['n_scorable']} scorable ones. {summary['n_unscorable']} gold queries cannot "
+            f"run on SQLite (broken or ambiguous labels), and "
+            f"{summary['n_unscorable_exact_hits']} of them count as exact-match hits for the "
+            f"fine-tuned model. Exact match over the scorable examples only: "
+            f"{summary['exact_match_scorable']:.1%}.",
+        ]
+
+    lines += [
+        "",
+        "## Where the gain comes from",
+        "",
+        "Execution matches by schema style (unscorable examples count as misses).",
+        "",
+        "| Schema style | Examples | Base correct | Fine-tuned correct |",
+        "|---|---|---|---|",
+    ]
+    for row in breakdown(base_preds, ft_preds):
+        lines.append(
+            f"| {row['style']} | {row['n']} | {row['base_correct']} | {row['finetuned_correct']} |"
+        )
+    lines += [
+        "",
+        "The test set is dominated by single-table questions, and the multi-table subset is too "
+        "small to show whether the gain carries over. See `ERROR_ANALYSIS.md`.",
+    ]
+
+    if fewshot and fewshot_preds:
+        k = fewshot.get("few_shot_k", "?")
+        fq = quote_insensitive_exact_match(fewshot_preds)
+        bq = quote_insensitive_exact_match(base_preds)
+        tq = quote_insensitive_exact_match(ft_preds)
+        lines += [
+            "",
+            f"## Stronger baseline: base model with {k} worked examples in the prompt",
+            "",
+            f"| Metric | Base (zero-shot) | Base ({k}-shot) | Fine-tuned |",
+            "|---|---|---|---|",
+        ]
+        for label, key in METRIC_ROWS:
+            lines.append(
+                f"| {label} | {base[key]:.1%} | {fewshot[key]:.1%} | {finetuned[key]:.1%} |"
+            )
+            if key == "exact_match":
+                lines.append(
+                    f"| Exact match, ignoring quote style | {bq:.1%} | {fq:.1%} | {tq:.1%} |"
+                )
+
     if training and training.get("total_steps"):
         lines += ["", "## Training summary", ""]
         if training.get("train_runtime_minutes") is not None:
@@ -115,12 +170,16 @@ def main() -> None:
         if log_path.exists()
         else None
     )
+    fewshot_path = d / "fewshot_metrics.json"
+    has_fewshot = fewshot_path.exists() and (d / "fewshot_predictions.jsonl").exists()
     report = build_report(
         json.loads((d / "base_metrics.json").read_text()),
         json.loads((d / "finetuned_metrics.json").read_text()),
         _read_jsonl(d / "base_predictions.jsonl"),
         _read_jsonl(d / "finetuned_predictions.jsonl"),
         training=training,
+        fewshot=json.loads(fewshot_path.read_text()) if has_fewshot else None,
+        fewshot_preds=_read_jsonl(d / "fewshot_predictions.jsonl") if has_fewshot else None,
     )
     (d / "RESULTS.md").write_text(report, encoding="utf-8")
     print(report)

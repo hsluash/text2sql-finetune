@@ -57,3 +57,18 @@ def test_report_has_quote_insensitive_row():
     ]
     out = build_report(METRICS, {**METRICS}, base_p, ft_p)
     assert "| Exact match, ignoring quote style | 100.0% | 100.0% | +0.0 pts |" in out
+
+
+def test_report_has_gain_breakdown_and_denominator_note():
+    out = build_report(METRICS, {**METRICS}, [_pred(False)], [_pred(True)])
+    assert "## Where the gain comes from" in out
+    assert "Exact match uses all 2 examples" in out or "cannot run on SQLite" in out
+
+
+def test_report_adds_fewshot_section_only_when_given():
+    base_p, ft_p = [_pred(False)], [_pred(True)]
+    assert "Stronger baseline" not in build_report(METRICS, {**METRICS}, base_p, ft_p)
+    fewshot = {**METRICS, "few_shot_k": 3, "execution_accuracy": 0.5}
+    out = build_report(METRICS, {**METRICS}, base_p, ft_p, fewshot=fewshot, fewshot_preds=base_p)
+    assert "Base (3-shot)" in out
+    assert "| Execution accuracy | 20.0% | 50.0% | 20.0% |" in out
