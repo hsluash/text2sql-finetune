@@ -126,16 +126,43 @@ python -m venv .venv && source .venv/bin/activate
 make install-dev      # pydantic, pyyaml, matplotlib, pytest, ruff only (no GPU libraries)
 make lint test
 ```
+CI runs Python 3.10 and 3.12; this step was also checked on 3.13 (71 tests pass).
+
+**Re-create the reported numbers without a GPU or any network access.** The saved predictions are
+committed, so these commands rebuild the tables above from them (they overwrite files in `results/`,
+so run `git status` afterwards to see what changed; only the PNG re-renders differ):
+```bash
+make rescore report significance analysis plot
+```
 
 ### 2. Run everything on Google Colab (free T4)
 Open `notebooks/colab_run.ipynb` in Colab, select a **T4 GPU**, add a Colab secret `HF_TOKEN`
-(Hugging Face token with *write* access), and run the cells in order. The notebook is a thin
+(Hugging Face token with *write* access), **change `HUB_ID` in the authentication cell to your own
+`<user>/<repo>`** (it is set to the author's repo, which you cannot push to), and run the cells in order. The notebook is a thin
 wrapper that calls the same scripts listed below, so Colab and a local GPU box behave identically.
 
 ### 3. Or run the commands yourself (any CUDA GPU machine)
+**Requirements.** A CUDA GPU (a 16 GB T4 is enough; see "Method" below), internet access to
+huggingface.co, and a Hugging Face account. `HF_TOKEN` needs *write* access only for `make train`
+and `make modelcard PUSH=1`; evaluating public models should not need one. Training takes about
+29 minutes on a T4.
+
+**Fastest check, no training:** the adapter used for the reported numbers is public, so you can
+evaluate it directly (`make baseline` and then `make finetuned ADAPTER=Aishwaya47/qwen2.5-1.5b-text2sql-lora`).
+Use your own `<user>/<repo>` for `HUB=` when you train, because you cannot push to someone else's repo.
+
+**Library versions.** `pyproject.toml` only sets minimum versions, so `make install` takes the latest
+releases. If something breaks, install the versions recorded for the reported run
+(`results/environment.txt`) on top of it:
+```bash
+pip install transformers==5.24.0 trl==1.19.0 peft==0.22.0 bitsandbytes==0.50.2 \
+  accelerate==1.16.0 datasets==4.8.5 huggingface_hub==1.33.0 tensorboard==2.21.0
+```
+(`torch` is not pinned on purpose: use the CUDA build that matches your driver.)
+
 ```bash
 make install                                   # adds torch-side libs: transformers, peft, trl, bitsandbytes...
-export HF_TOKEN=hf_xxx                         # needs write access
+export HF_TOKEN=hf_xxx                         # needs write access (train / modelcard PUSH=1 only)
 make env                                       # versions + GPU       -> results/environment.txt
 make baseline                                  # evaluate the base model -> results/base_*.{json,jsonl}
 make fewshot K=3                               # optional stronger baseline: base model + 3 worked examples
